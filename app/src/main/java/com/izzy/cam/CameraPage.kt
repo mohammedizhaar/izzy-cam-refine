@@ -1596,8 +1596,6 @@ fun VwfndrVueCameraApp() {
 
         if (showSettingsPage) {
             IzzySettingsPage(
-                accentColorIndex = accentColorIndex,
-                onAccentColor = { accentColorIndex = it; NeonLime = AccentPalette[it] },
                 onClose = { showSettingsPage = false; isSettingsExpanded = true },
                 cameraSettingsContent = {
                     CameraSettingsPage(
