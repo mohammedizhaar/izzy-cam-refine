@@ -92,6 +92,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -99,6 +100,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -754,8 +756,9 @@ fun VwfndrVueCameraApp() {
             buildMap { json.keys().forEach { key -> put(key, json.optString(key)) } }
         }.getOrDefault(emptyMap()))
     }
-    val lensOptions = allLensOptions.filter { lensPreferenceKey(it) !in disabledLensKeys }
-        .ifEmpty { allLensOptions.take(1) }
+    val lensOptions = allLensOptions.filter { !it.isMacro && lensPreferenceKey(it) !in disabledLensKeys }
+        .ifEmpty { allLensOptions.filter { !it.isMacro }.take(1).ifEmpty { allLensOptions.take(1) } }
+    val normalLensOptions = lensOptions
     var lensIdx by remember { mutableIntStateOf(0) }
 
     var activeFilter by remember { mutableStateOf(FilmFilter.NATURAL) }
@@ -1205,6 +1208,7 @@ fun VwfndrVueCameraApp() {
         DialTarget.ISO -> isoNorm ?: 0.25f
         DialTarget.FOCUS -> focusNorm ?: 0.5f
         DialTarget.CLIP -> clipDurIdx.toFloat() / (clipDurations.size - 1).coerceAtLeast(1)
+        DialTarget.LENS -> if (normalLensOptions.size <= 1) 0f else lensIdx.toFloat() / normalLensOptions.lastIndex
     }
 
     val speedButtonValue = speedNorm?.let { norm ->
@@ -1280,15 +1284,12 @@ fun VwfndrVueCameraApp() {
                     factory = { previewView },
                     modifier = Modifier.fillMaxSize()
                 )
-                if (activeFilter.overlay != Color.Transparent) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(activeFilter.overlay)
-                    )
+                if (activeFilter.overlay != Color.Transparent) Box(Modifier.fillMaxSize().background(activeFilter.overlay))
+                if (!isRecording) {
+                    Box(Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 12.dp).size(42.dp).clickable { showMoments = true }, contentAlignment = Alignment.Center) {
+                        Image(painter = painterResource(R.drawable.ic_moments_brand), contentDescription = "Moments", modifier = Modifier.size(30.dp), contentScale = ContentScale.Fit, colorFilter = ColorFilter.tint(NeonLime))
+                    }
                 }
-
-
             }
 
             // 2. DIRECT-TRACKING RULER SLIDER
@@ -1300,6 +1301,7 @@ fun VwfndrVueCameraApp() {
                     DialTarget.ISO -> "100"
                     DialTarget.FOCUS -> "FAR"
                     DialTarget.CLIP -> "1S"
+                    DialTarget.LENS -> normalLensOptions.firstOrNull()?.mmLabel ?: "AUTO"
                 },
                 maxLabel = when (activeDialTarget) {
                     DialTarget.SHUTTER -> supportedShutterRange(context, camera, currentLens, isPhotoMode, currentFps)?.upper?.let { formatShutterTime(it) } ?: "AUTO"
@@ -1307,8 +1309,10 @@ fun VwfndrVueCameraApp() {
                     DialTarget.ISO -> "3200"
                     DialTarget.FOCUS -> "NEAR"
                     DialTarget.CLIP -> "FREE"
+                    DialTarget.LENS -> normalLensOptions.lastOrNull()?.mmLabel ?: "AUTO"
                 },
                 value = activeDialValue,
+                detentCount = if (activeDialTarget == DialTarget.LENS) (normalLensOptions.size - 1).coerceAtLeast(1) else 24,
                 onValueChange = { next ->
                     when (activeDialTarget) {
                         DialTarget.SHUTTER -> speedNorm = next
@@ -1325,6 +1329,7 @@ fun VwfndrVueCameraApp() {
                             clipDurIdx = (next * (clipDurations.size - 1)).roundToInt()
                                 .coerceIn(0, clipDurations.lastIndex)
                         }
+                        DialTarget.LENS -> if (normalLensOptions.isNotEmpty()) lensIdx = (next * normalLensOptions.lastIndex).roundToInt().coerceIn(0, normalLensOptions.lastIndex)
                     }
                 },
                 onDoubleTap = {
@@ -1335,6 +1340,7 @@ fun VwfndrVueCameraApp() {
                         DialTarget.ISO -> isoNorm = null
                         DialTarget.FOCUS -> focusNorm = null
                         DialTarget.CLIP -> clipDurIdx = 2
+                        DialTarget.LENS -> { /* Keep selected lens. */ }
                     }
                 }
             )
@@ -1421,11 +1427,12 @@ fun VwfndrVueCameraApp() {
                         modifier = Modifier.weight(1f),
                         topLabel = "LENS",
                         mainValue = currentLens.mmLabel,
-                        isSelected = false,
+                        isSelected = activeDialTarget == DialTarget.LENS,
                         isDimmed = false,
                         rotateText = isLandscapeShooting,
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            activeDialTarget = DialTarget.LENS
                             if (isRecording) {
                                 resumeAfterLensSwitch = true
                                 stopClipRecording()
@@ -1724,11 +1731,12 @@ fun DirectRulerSlider(
     maxLabel: String,
     value: Float,
     onValueChange: (Float) -> Unit,
-    onDoubleTap: () -> Unit
+    onDoubleTap: () -> Unit,
+    detentCount: Int = 24
 ) {
     val haptics = LocalHapticFeedback.current
     val currentOnValueChange by rememberUpdatedState(onValueChange)
-    var lastDetent by remember { mutableIntStateOf((value * 24).roundToInt()) }
+    var lastDetent by remember(detentCount) { mutableIntStateOf((value * detentCount).roundToInt()) }
 
     Box(
         modifier = Modifier
@@ -1747,7 +1755,7 @@ fun DirectRulerSlider(
 
                     fun updateFromX(x: Float) {
                         val norm = ((x - padPx) / usableW).coerceIn(0f, 1f)
-                        val detent = (norm * 24).roundToInt()
+                        val detent = (norm * detentCount).roundToInt()
                         if (detent != lastDetent) {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             lastDetent = detent
@@ -1780,7 +1788,7 @@ fun DirectRulerSlider(
             val thumbX = trackStart + value.coerceIn(0f, 1f) * trackW
             val centerY = size.height * 0.62f
 
-            val totalTicks = 24
+            val totalTicks = detentCount
             for (i in 0..totalTicks) {
                 val tx = trackStart + (i.toFloat() / totalTicks) * trackW
                 val isMajor = i % 6 == 0

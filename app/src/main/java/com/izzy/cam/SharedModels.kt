@@ -139,7 +139,8 @@ enum class DialTarget(val label: String) {
     EV("EV"),
     ISO("ISO"),
     FOCUS("FOCUS"),
-    CLIP("CLIP")
+    CLIP("CLIP"),
+    LENS("LENS")
 }
 
 enum class FilmFilter(
