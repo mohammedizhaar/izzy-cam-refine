@@ -11,6 +11,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import org.json.JSONObject
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -80,6 +82,30 @@ private fun SettingsHubRow(title: String, number: String, subtitle: String, onSe
 
 @Composable
 private fun AppSettingsPage(accentColorIndex: Int, onAccentColor: (Int) -> Unit, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val preferences = remember { context.getSharedPreferences("izzy_camera_preferences", android.content.Context.MODE_PRIVATE) }
+    var selectedFilter by remember {
+        mutableStateOf(runCatching { FilmFilter.valueOf(preferences.getString("active_film_filter", FilmFilter.NATURAL.name) ?: FilmFilter.NATURAL.name) }.getOrDefault(FilmFilter.NATURAL))
+    }
+    var adjustmentsByFilter by remember {
+        mutableStateOf(runCatching {
+            val saved = JSONObject(preferences.getString("film_look_adjustments", "{}") ?: "{}")
+            listOf(FilmFilter.CINE, FilmFilter.MONOCHROME, FilmFilter.LEICA_BW, FilmFilter.NIHON)
+                .associateWith { FilmLookAdjustments.fromJson(saved.optJSONObject(it.name)) }
+        }.getOrElse {
+            listOf(FilmFilter.CINE, FilmFilter.MONOCHROME, FilmFilter.LEICA_BW, FilmFilter.NIHON)
+                .associateWith { FilmLookAdjustments() }
+        })
+    }
+    var saveOriginalToo by remember { mutableStateOf(preferences.getBoolean("save_original_too", false)) }
+    val currentAdjustments = adjustmentsByFilter[selectedFilter] ?: FilmLookAdjustments()
+    LaunchedEffect(selectedFilter) { preferences.edit().putString("active_film_filter", selectedFilter.name).apply() }
+    LaunchedEffect(adjustmentsByFilter) {
+        val json = JSONObject()
+        adjustmentsByFilter.forEach { (filter, value) -> json.put(filter.name, value.toJson()) }
+        preferences.edit().putString("film_look_adjustments", json.toString()).apply()
+    }
+    LaunchedEffect(saveOriginalToo) { preferences.edit().putBoolean("save_original_too", saveOriginalToo).apply() }
     Box(Modifier.fillMaxSize().background(BgBlack).systemBarsPadding()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 28.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             SettingsPageHeader("app", onBack)
@@ -94,6 +120,17 @@ private fun AppSettingsPage(accentColorIndex: Int, onAccentColor: (Int) -> Unit,
                 }
             }
             Text("The accent colour is used by the app's interface and editing controls.", color = TextDim, fontSize = 12.sp)
+            Box(Modifier.fillMaxWidth().height(1.dp).background(GridLine))
+            Text("FILM LOOK EDITOR", color = TextDim, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            FilmLookEditor(
+                selected = selectedFilter,
+                onSelect = { selectedFilter = it },
+                adjustments = currentAdjustments,
+                onAdjustments = { value -> adjustmentsByFilter = adjustmentsByFilter + (selectedFilter to value) }
+            )
+            SettingsChoiceRow("save original too", if (saveOriginalToo) "ON" else "OFF", "OFF BY DEFAULT • KEEP AN UNGRADED COPY") {
+                saveOriginalToo = !saveOriginalToo
+            }
         }
     }
 }

@@ -766,7 +766,13 @@ fun VwfndrVueCameraApp() {
     val normalLensOptions = lensOptions
     var lensIdx by remember { mutableIntStateOf(0) }
 
-    var activeFilter by remember { mutableStateOf(FilmFilter.NATURAL) }
+    val filmPreferences = remember { context.getSharedPreferences("izzy_camera_preferences", Context.MODE_PRIVATE) }
+    var activeFilter by remember {
+        mutableStateOf(runCatching {
+            FilmFilter.valueOf(filmPreferences.getString("active_film_filter", FilmFilter.NATURAL.name) ?: FilmFilter.NATURAL.name)
+        }.getOrDefault(FilmFilter.NATURAL))
+    }
+    LaunchedEffect(activeFilter) { filmPreferences.edit().putString("active_film_filter", activeFilter.name).apply() }
 
     var activeDialTarget by remember { mutableStateOf(DialTarget.EV) }
     var speedNorm by remember { mutableStateOf<Float?>(null) }
