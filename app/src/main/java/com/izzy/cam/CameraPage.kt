@@ -16,6 +16,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.OrientationEventListener
 import android.view.Surface
 import android.os.Environment
@@ -124,6 +125,7 @@ import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -787,6 +789,14 @@ fun VwfndrVueCameraApp() {
         }
     }
     var isPhotoMode by remember { mutableStateOf(false) }
+    var recordingMode by remember { mutableStateOf(lensPreferences.getString("recording_mode", "VLOG") ?: "VLOG") }
+    LaunchedEffect(recordingMode) { lensPreferences.edit().putString("recording_mode", recordingMode).apply() }
+    var stabilizationMode by remember { mutableStateOf("OFF") }
+    var timelapseMode by remember { mutableStateOf(lensPreferences.getString("timelapse_mode", "OFF") ?: "OFF") }
+    var customTimelapseIntervalSec by remember { mutableFloatStateOf(lensPreferences.getFloat("timelapse_custom_interval_sec", 5f).coerceIn(0.1f, 3600f)) }
+    LaunchedEffect(timelapseMode) { lensPreferences.edit().putString("timelapse_mode", timelapseMode).apply() }
+    LaunchedEffect(customTimelapseIntervalSec) { lensPreferences.edit().putFloat("timelapse_custom_interval_sec", customTimelapseIntervalSec).apply() }
+    val timelapseIntervalSec = when (timelapseMode) { "1S" -> 1f; "2S" -> 2f; "CUSTOM" -> customTimelapseIntervalSec; else -> 0f }
     var orientationLock by remember { mutableStateOf(lensPreferences.getString("orientation_lock", "AUTO") ?: "AUTO") }
     LaunchedEffect(orientationLock) { lensPreferences.edit().putString("orientation_lock", orientationLock).apply() }
     var physicalOrientationDegrees by remember { mutableIntStateOf(0) }
@@ -848,6 +858,10 @@ fun VwfndrVueCameraApp() {
     }
     var activeRecording by remember { mutableStateOf<Recording?>(null) }
     var isRecording by remember { mutableStateOf(false) }
+    var isTimelapseRecording by remember { mutableStateOf(false) }
+    var timelapseElapsedMs by remember { mutableLongStateOf(0L) }
+    var timelapseFrameCount by remember { mutableIntStateOf(0) }
+    val timelapseFrames = remember { mutableStateListOf<File>() }
     var resumeAfterLensSwitch by remember { mutableStateOf(false) }
     var clipProgress by remember { mutableFloatStateOf(0f) }
 
@@ -857,6 +871,13 @@ fun VwfndrVueCameraApp() {
     var flashEnabled by remember { mutableStateOf(false) }
 
     val currentLens = lensOptions[lensIdx.coerceIn(0, lensOptions.lastIndex)]
+    val stabilizationCharacteristics = remember(currentLens) { activeLensCharacteristics(context, null, currentLens) }
+    val supportedStabilizationModes = remember(stabilizationCharacteristics) { buildList {
+        if (stabilizationCharacteristics?.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)?.contains(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON) == true) add("OIS")
+        if (stabilizationCharacteristics?.get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES)?.contains(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON) == true) add("EIS")
+    } }
+    val availableStabilizationModes = listOf("OFF") + supportedStabilizationModes
+    LaunchedEffect(currentLens, supportedStabilizationModes) { if (stabilizationMode !in availableStabilizationModes) stabilizationMode = "OFF" }
     val currentFps = fpsOptions[fpsIdx]
     val currentClipSec = clipDurations[clipDurIdx]
     val coroutineScope = rememberCoroutineScope()
@@ -1011,7 +1032,7 @@ fun VwfndrVueCameraApp() {
         }
     }
 
-    LaunchedEffect(lensIdx, is1080p, fpsIdx, isPhotoMode) {
+    LaunchedEffect(lensIdx, is1080p, fpsIdx, isPhotoMode, stabilizationMode) {
         try {
             val provider = ProcessCameraProvider.getInstance(context).get()
             provider.unbindAll()
@@ -1019,9 +1040,10 @@ fun VwfndrVueCameraApp() {
         val previewRatio = AspectRatio.RATIO_16_9
         val previewBuilder = Preview.Builder()
             .setTargetAspectRatio(previewRatio)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) {
-            Camera2Interop.Extender(previewBuilder)
-                .setPhysicalCameraId(currentLens.physicalCameraId)
+        Camera2Interop.Extender(previewBuilder).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) setPhysicalCameraId(currentLens.physicalCameraId)
+            setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, if (stabilizationMode == "OIS") CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON else CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF)
+            setCaptureRequestOption(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, if (stabilizationMode == "EIS") CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON else CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF)
         }
         val preview = previewBuilder.build().also {
             it.setSurfaceProvider(previewView.surfaceProvider)
@@ -1041,9 +1063,10 @@ fun VwfndrVueCameraApp() {
         // by this lens; low-FPS modes are finalized by frame dropping on export.
         val videoBuilder = VideoCapture.Builder(recorder)
             .setTargetFrameRate(Range(currentFps, currentFps))
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) {
-            Camera2Interop.Extender(videoBuilder)
-                .setPhysicalCameraId(currentLens.physicalCameraId)
+        Camera2Interop.Extender(videoBuilder).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) setPhysicalCameraId(currentLens.physicalCameraId)
+            setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, if (stabilizationMode == "OIS") CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON else CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF)
+            setCaptureRequestOption(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, if (stabilizationMode == "EIS") CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON else CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF)
         }
         val vc = videoBuilder.build().also { it.targetRotation = cameraTargetRotation }
         videoCapture = vc
@@ -1051,9 +1074,9 @@ fun VwfndrVueCameraApp() {
             // Keep still capture aligned with the 9:16 portrait viewfinder.
             .setTargetAspectRatio(AspectRatio.RATIO_16_9)
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) {
-            Camera2Interop.Extender(stillBuilder)
-                .setPhysicalCameraId(currentLens.physicalCameraId)
+        Camera2Interop.Extender(stillBuilder).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) setPhysicalCameraId(currentLens.physicalCameraId)
+            setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, if (stabilizationMode == "OIS") CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON else CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF)
         }
         val stillCapture = stillBuilder.build().also { it.targetRotation = cameraTargetRotation }
         imageCapture = stillCapture
@@ -1107,7 +1130,7 @@ fun VwfndrVueCameraApp() {
         }
     }
 
-    LaunchedEffect(camera, speedNorm, isoNorm, evNorm, focusNorm, fpsIdx, isPhotoMode) {
+    LaunchedEffect(camera, speedNorm, isoNorm, evNorm, focusNorm, fpsIdx, isPhotoMode, stabilizationMode) {
         val cam = camera ?: return@LaunchedEffect
         val info = Camera2CameraInfo.from(cam.cameraInfo)
         val control = Camera2CameraControl.from(cam.cameraControl)
@@ -1132,6 +1155,8 @@ fun VwfndrVueCameraApp() {
             ?: info.getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
 
         val builder = CaptureRequestOptions.Builder()
+        builder.setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, if (stabilizationMode == "OIS") CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON else CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF)
+        builder.setCaptureRequestOption(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, if (stabilizationMode == "EIS") CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON else CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF)
 
         // Request the selected FPS instead of clamping every choice to 24 FPS.
         // Camera2 only accepts ranges advertised by this specific camera. For
