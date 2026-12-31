@@ -1963,7 +1963,8 @@ private fun renderTimelapseFrames(context: Context, frames: List<File>, outputFi
     } catch (error: Exception) { onComplete(false, error.message) }
 }
 
-private fun saveTimelapseVideoToGallery(context: Context, sourceFile: File): Boolean = try {
+private fun saveTimelapseVideoToGallery(context: Context, sourceFile: File): Boolean {
+    return try {
     val name = "IZZY_TIMELAPSE_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis()) + ".mp4"
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         val values = ContentValues().apply { put(MediaStore.Video.Media.DISPLAY_NAME, name); put(MediaStore.Video.Media.MIME_TYPE, "video/mp4"); put(MediaStore.Video.Media.RELATIVE_PATH, "DCIM/Izzy Cam/Timelapse"); put(MediaStore.Video.Media.IS_PENDING, 1) }
@@ -1980,4 +1981,5 @@ private fun saveTimelapseVideoToGallery(context: Context, sourceFile: File): Boo
         MediaScannerConnection.scanFile(context, arrayOf(destination.absolutePath), arrayOf("video/mp4"), null)
         true
     }
-} catch (_: Exception) { false }
+    } catch (_: Exception) { false }
+}
