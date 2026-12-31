@@ -795,6 +795,9 @@ fun VwfndrVueCameraApp() {
     var enabledCamera2Ids by remember {
         mutableStateOf(lensPreferences.getStringSet("enabled_camera2_lens_ids", emptySet())?.toSet() ?: emptySet())
     }
+    var enabledAdvancedCamera2Ids by remember {
+        mutableStateOf(lensPreferences.getStringSet("enabled_advanced_camera2_lens_ids", emptySet())?.toSet() ?: emptySet())
+    }
     var disabledCamera2Ids by remember {
         mutableStateOf(lensPreferences.getStringSet("disabled_camera2_ids", emptySet())?.toSet() ?: emptySet())
     }
@@ -814,6 +817,11 @@ fun VwfndrVueCameraApp() {
             it.facing == CameraCharacteristics.LENS_FACING_BACK && it.cameraId !in disabledCamera2Ids &&
             !isAdvancedCamera2Lens(it) && allLensOptions.none { lens -> lens.cameraId == it.cameraId }
     }.distinctBy { it.cameraId }.sortedBy { it.cameraId.toIntOrNull() ?: Int.MAX_VALUE }
+    val advancedCamera2LensEntries = camera2DiscoveryReport.entries.filter { entry ->
+        camera2DiscoveryEnabled && entry.metadataAvailable && entry.parentLogicalId == null &&
+            entry.facing == CameraCharacteristics.LENS_FACING_BACK &&
+            (isAdvancedCamera2Lens(entry) || allLensOptions.any { it.cameraId == entry.cameraId && it.isMacro })
+    }.distinctBy { it.cameraId }.sortedBy { it.cameraId.toIntOrNull() ?: Int.MAX_VALUE }
     val cameraXLensOptions = allLensOptions.filter {
         !it.isMacro && lensPreferenceKey(it) !in disabledLensKeys
     }
@@ -828,7 +836,20 @@ fun VwfndrVueCameraApp() {
             opticalFocalLengthMm = entry.focalLengthsMm.firstOrNull() ?: 0f
         )
     }
-    val lensOptions = (cameraXLensOptions + camera2EnabledLensOptions)
+    val advancedCamera2EnabledLensOptions = advancedCamera2LensEntries.filter { it.cameraId in enabledAdvancedCamera2Ids }.map { entry ->
+        val depth = entry.capabilities.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_DEPTH_OUTPUT)
+        val detectedMacro = allLensOptions.any { it.cameraId == entry.cameraId && it.isMacro }
+        DetectedLens(
+            cameraId = entry.cameraId,
+            mmLabel = if (depth) "DEPTH" else if (detectedMacro) "MACRO" else camera2LensDisplayLabel(entry),
+            subLabel = "CAMERA2 ADVANCED • ID ${entry.cameraId}",
+            isFront = false,
+            isMacro = detectedMacro,
+            useDirectIdFilter = true,
+            opticalFocalLengthMm = entry.focalLengthsMm.firstOrNull() ?: 0f
+        )
+    }
+    val lensOptions = (cameraXLensOptions + camera2EnabledLensOptions + advancedCamera2EnabledLensOptions)
         .distinctBy { lensPreferenceKey(it) }
         .ifEmpty { listOf(DetectedLens("", "AUTO", "BACK", false, false, useDirectIdFilter = false)) }
     val normalLensOptions = lensOptions
@@ -836,7 +857,7 @@ fun VwfndrVueCameraApp() {
     var pendingCamera2LensSelection by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(pendingCamera2LensSelection, lensOptions) {
         val cameraId = pendingCamera2LensSelection ?: return@LaunchedEffect
-        val index = lensOptions.indexOfFirst { it.cameraId == cameraId && it.subLabel.startsWith("CAMERA2 • ID") }
+        val index = lensOptions.indexOfFirst { it.cameraId == cameraId && it.subLabel.startsWith("CAMERA2") }
         if (index >= 0) {
             lensIdx = index
             pendingCamera2LensSelection = null
@@ -985,7 +1006,7 @@ fun VwfndrVueCameraApp() {
         val directCamera2 = currentLens.useDirectIdFilter && currentLens.physicalCameraId == null &&
             currentLens.zoomRatio <= 1.01f && currentLens.cameraId.isNotBlank()
         selectedCamera2LensId = currentLens.cameraId.takeIf { directCamera2 }
-        val isAddedCamera2Lens = currentLens.subLabel.startsWith("CAMERA2 • ID")
+        val isAddedCamera2Lens = currentLens.subLabel.startsWith("CAMERA2")
         useCamera2DiscoveredLens = isAddedCamera2Lens ||
             (directCamera2 && camera2FallbackPreferenceKey(currentLens) in camera2PreferredLensKeys)
         cameraXDiscoveryFailure = false
@@ -2018,6 +2039,21 @@ fun VwfndrVueCameraApp() {
                 cameraXPhysicalInventory = cameraXPhysicalInventory,
                 camera2DiscoveryReport = camera2DiscoveryReport,
                 camera2LensControlEntries = camera2LensControlEntries,
+                advancedCamera2LensEntries = advancedCamera2LensEntries,
+                enabledAdvancedCamera2Ids = enabledAdvancedCamera2Ids,
+                onToggleAdvancedCamera2Lens = { id ->
+                    val next = if (id in enabledAdvancedCamera2Ids) enabledAdvancedCamera2Ids - id else enabledAdvancedCamera2Ids + id
+                    enabledAdvancedCamera2Ids = next
+                    lensPreferences.edit().putStringSet("enabled_advanced_camera2_lens_ids", next).apply()
+                    if (id in next) {
+                        activeDialTarget = DialTarget.LENS
+                        pendingCamera2LensSelection = id
+                    }
+                    if (selectedCamera2LensId == id && id !in next) {
+                        selectedCamera2LensId = null
+                        useCamera2DiscoveredLens = false
+                    }
+                },
                 camera2DiscoveryEnabled = camera2DiscoveryEnabled,
                 onToggleCamera2Discovery = { enabled ->
                     camera2DiscoveryEnabled = enabled

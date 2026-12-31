@@ -177,6 +177,9 @@ fun CameraSettingsPage(
     cameraXPhysicalInventory: List<CameraXPhysicalDiagnostic>,
     camera2DiscoveryReport: Camera2DiscoveryReport,
     camera2LensControlEntries: List<Camera2DiscoveryEntry>,
+    advancedCamera2LensEntries: List<Camera2DiscoveryEntry>,
+    enabledAdvancedCamera2Ids: Set<String>,
+    onToggleAdvancedCamera2Lens: (String) -> Unit,
     camera2DiscoveryEnabled: Boolean,
     onToggleCamera2Discovery: (Boolean) -> Unit,
     enabledCamera2Ids: Set<String>,
@@ -351,6 +354,31 @@ fun CameraSettingsPage(
                                 Text("Camera2 additional lens", color = TextDim, fontSize = 9.sp)
                             }
                             Text(if (enabled) "ON • IN LENS TILE" else "ADD TO LENS TILE", color = if (enabled) NeonLime else TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+            if (camera2DiscoveryEnabled) {
+                Text("ADVANCED / ADDITIONAL CAMERA2 SENSORS", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("Macro and depth sensors are excluded from the normal lens list. Enable one here only if you intentionally want to test it; unsupported sensors may not provide photo or video output.", color = TextDim, fontSize = 10.sp)
+                if (advancedCamera2LensEntries.isEmpty()) {
+                    Text("No advanced macro or depth entries with readable metadata were found.", color = TextDim, fontSize = 10.sp)
+                } else {
+                    advancedCamera2LensEntries.forEach { entry ->
+                        val enabled = entry.cameraId in enabledAdvancedCamera2Ids
+                        val depth = entry.capabilities.contains(android.hardware.camera2.CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_DEPTH_OUTPUT)
+                        val label = if (depth) "DEPTH" else "MACRO"
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(CellSurface)
+                                .clickable { onToggleAdvancedCamera2Lens(entry.cameraId) }.padding(13.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text("ADVANCED • $label • ID ${entry.cameraId}", color = if (enabled) TextBright else TextDim, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("Optional Camera2-only test lens", color = TextDim, fontSize = 9.sp)
+                            }
+                            Text(if (enabled) "ON • IN LENS TILE" else "ENABLE", color = if (enabled) NeonLime else TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
