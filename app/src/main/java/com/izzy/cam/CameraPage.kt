@@ -740,6 +740,7 @@ fun VwfndrVueCameraApp() {
     val legacyCameraInventory = remember { probeLegacyCameraInventory() }
     var cameraXInventory by remember { mutableStateOf<List<String>>(emptyList()) }
     var cameraXPhysicalInventory by remember { mutableStateOf<List<CameraXPhysicalDiagnostic>>(emptyList()) }
+    var camera2DiscoveryReport by remember { mutableStateOf(Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList())) }
     val lensPreferences = remember {
         context.getSharedPreferences("izzy_camera_preferences", Context.MODE_PRIVATE)
     }
@@ -786,6 +787,8 @@ fun VwfndrVueCameraApp() {
                     cameraXPhysicalInventory = probeCameraXPhysicalInventory(provider)
                 }
             }.getOrElse { emptyList() }
+            camera2DiscoveryReport = runCatching { withContext(Dispatchers.IO) { Camera2LensDiscoverer.discover(context) } }
+                .getOrElse { Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList()) }
         }
     }
     var isPhotoMode by remember { mutableStateOf(false) }
@@ -1719,6 +1722,7 @@ fun VwfndrVueCameraApp() {
                 legacyInventory = legacyCameraInventory,
                 cameraXInventory = cameraXInventory,
                 cameraXPhysicalInventory = cameraXPhysicalInventory,
+                camera2DiscoveryReport = camera2DiscoveryReport,
                 sensorNames = cameraSensorNames,
                 onSensorNameChange = { key, value ->
                     val updated = cameraSensorNames.toMutableMap()

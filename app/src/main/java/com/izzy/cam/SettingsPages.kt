@@ -138,6 +138,7 @@ fun CameraSettingsPage(
     legacyInventory: List<LegacyCameraDiagnostic>,
     cameraXInventory: List<String>,
     cameraXPhysicalInventory: List<CameraXPhysicalDiagnostic>,
+    camera2DiscoveryReport: Camera2DiscoveryReport,
     sensorNames: Map<String, String>,
     onSensorNameChange: (String, String) -> Unit,
     disabledLensKeys: Set<String>,
@@ -145,6 +146,11 @@ fun CameraSettingsPage(
     onOpenEditor: () -> Unit,
     onClose: () -> Unit
 ) {
+    var showCamera2DiscoverPage by remember { mutableStateOf(false) }
+    if (showCamera2DiscoverPage) {
+        Camera2DiscoverPage(camera2DiscoveryReport) { showCamera2DiscoverPage = false }
+        return
+    }
     Box(Modifier.fillMaxSize().background(BgBlack).systemBarsPadding()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -162,6 +168,7 @@ fun CameraSettingsPage(
             Text("One still frame is captured at each interval and stitched into a 24 FPS video.", color = TextDim, fontSize = 10.sp)
             Text("CAMERA CONTROLS", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             SettingsChoiceRow("EXPOSURE / ISO / FOCUS", "RESET TO AUTO", "CLEAR MANUAL OVERRIDES", onResetExposure)
+            SettingsChoiceRow("Camera2 Discover", "OPEN", "READ-ONLY CAMERA ID AND SENSOR INVENTORY") { showCamera2DiscoverPage = true }
             Text("CAMERA API DIAGNOSTICS", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             Text("Independent read-only inventories. Camera1 entries are legacy indices; CameraX entries are the IDs CameraX can bind. Neither diagnostic changes the active camera session.", color = TextDim, fontSize = 10.sp)
             Text("CAMERA1 LEGACY • ${legacyInventory.size} ENTRIES", color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -289,3 +296,43 @@ fun SettingsChoiceRow(title: String, value: String, hint: String, onClick: () ->
     }
 }
 
+
+ 
+@Composable
+private fun Camera2DiscoverPage(report: Camera2DiscoveryReport, onBack: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(BgBlack).systemBarsPadding()) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("camera2 discover", color = TextBright, fontSize = 32.sp, fontWeight = FontWeight.Light)
+                Text("‹ BACK", color = NeonLime, fontSize = 12.sp, modifier = Modifier.clickable { onBack() }.padding(8.dp))
+            }
+            Text("READ-ONLY HARDWARE DISCOVERY • CAMERAS ARE NOT OPENED OR REBOUND", color = TextDim, fontSize = 10.sp)
+            Text("ADVERTISED IDS • \${report.advertisedCameraIds.joinToString()}", color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text("PHYSICAL CHILD IDS • \${report.physicalChildIds.joinToString()}", color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            report.entries.forEach { entry ->
+                val advanced = isAdvancedCamera2Entry(entry)
+                Column(Modifier.fillMaxWidth().background(CellSurface).padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("CAMERA ID \${entry.cameraId} • \${entry.discoverySource}", color = TextBright, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(if (advanced) "ADVANCED SENSOR • MACRO / DEPTH • NOT IN NORMAL LENS SELECTOR" else "STANDARD CAMERA2 ENTRY", color = NeonLime, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text("Parent: \${entry.parentLogicalId ?: "None"} • Facing: \${cameraFacingLabel(entry.facing)} • Hardware: \${cameraHardwareLevelLabel(entry.hardwareLevel)}", color = TextDim, fontSize = 10.sp)
+                    Text("Focal: \${entry.focalLengthsMm.joinToString { "\${it}mm" }.ifBlank { "Not reported" }} • Min focus: \${entry.minimumFocusDistance ?: "Not reported"}", color = TextDim, fontSize = 10.sp)
+                    Text("Sensor: \${entry.sensorWidthMm ?: "?"} × \${entry.sensorHeightMm ?: "?"} mm • Pixels: \${entry.pixelWidth ?: "?"} × \${entry.pixelHeight ?: "?"}", color = TextDim, fontSize = 10.sp)
+                    Text("AF modes: \${entry.autofocusModes.joinToString()} • Capabilities: \${cameraCapabilityLabels(entry.capabilities)}", color = TextDim, fontSize = 10.sp)
+                    Text("Metadata: \${if (entry.metadataAvailable) "available" else "unavailable"} • Zoom: \${entry.zoomRatioRange ?: entry.maxDigitalZoom?.toString() ?: "Not reported"}", color = TextDim, fontSize = 10.sp)
+                }
+            }
+            Text("CANDIDATE ID PROBES", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            report.probeAttempts.forEach { attempt ->
+                Text("ID \${attempt.cameraId} • \${if (attempt.accepted) "METADATA RETURNED" else "UNAVAILABLE"} • \${attempt.detail}", color = TextDim, fontSize = 10.sp)
+            }
+        }
+    }
+}
+
+private fun isAdvancedCamera2Entry(entry: Camera2DiscoveryEntry): Boolean {
+    val depth = entry.capabilities.contains(android.hardware.camera2.CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_DEPTH_OUTPUT)
+    val focal = entry.focalLengthsMm.firstOrNull() ?: 0f
+    val diagonal = if ((entry.sensorWidthMm ?: 0f) > 0f && (entry.sensorHeightMm ?: 0f) > 0f) kotlin.math.hypot(entry.sensorWidthMm!!.toDouble(), entry.sensorHeightMm!!.toDouble()).toFloat() else 0f
+    val equivalent = if (focal > 0f && diagonal > 0f) focal * (43.27f / diagonal) else 0f
+    return depth || ((entry.minimumFocusDistance ?: 0f) >= 5f && equivalent in 24.1f..49.9f)
+}
