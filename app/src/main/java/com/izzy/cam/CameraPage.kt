@@ -1232,48 +1232,57 @@ fun VwfndrVueCameraApp() {
                 put(MediaStore.Images.Media.DATA, File(legacyDir, name).absolutePath)
             }
         }
-        // Stage the JPEG privately before publishing it through MediaStore.
-        // The CameraX video pipeline is not changed.
         val temporaryPhoto = File(context.cacheDir, "still_" + System.currentTimeMillis() + ".jpg")
         val output = ImageCapture.OutputFileOptions.Builder(temporaryPhoto).build()
         capture.takePicture(output, ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(result: ImageCapture.OutputFileResults) {
                 var saved = false
                 try {
-                    val header = ByteArray(2)
-                    temporaryPhoto.inputStream().use { input ->
-                        if (input.read(header) == 2 && header[0] == 0xFF.toByte() && header[1] == 0xD8.toByte()) {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                                    ?: throw IllegalStateException("Could not create photo entry")
-                                try {
-                                    context.contentResolver.openOutputStream(uri)?.use { outputStream ->
-                                        temporaryPhoto.inputStream().use { inputStream -> inputStream.copyTo(outputStream) }
-                                    } ?: throw IllegalStateException("Could not write photo")
-                                    val ready = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
-                                    context.contentResolver.update(uri, ready, null, null)
-                                    saved = true
-                                } catch (error: Exception) {
-                                    context.contentResolver.delete(uri, null, null)
-                                    throw error
-                                }
-                            } else {
-                                val directory = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Izzy Cam")
-                                    .apply { if (!exists()) mkdirs() }
-                                val destination = File(directory, name)
-                                temporaryPhoto.copyTo(destination, overwrite = true)
-                                MediaScannerConnection.scanFile(context, arrayOf(destination.absolutePath), arrayOf("image/jpeg"), null)
-                                saved = true
-                            }
-                        } else throw IllegalStateException("Camera returned an invalid JPEG")
+                    val originalBytes = temporaryPhoto.readBytes()
+                    if (originalBytes.size < 4 || originalBytes[0] != 0xFF.toByte() || originalBytes[1] != 0xD8.toByte()) {
+                        throw IllegalStateException("Camera returned an invalid JPEG")
                     }
+                    val gradedBytes = gradeJpegBytes(originalBytes, activeFilter, activeFilmAdjustments)
+                    fun publishPhoto(displayName: String, bytes: ByteArray) {
+                        val photoValues = ContentValues(values).apply {
+                            put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
+                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Izzy Cam")
+                                    .apply { if (!exists()) mkdirs() }
+                                put(MediaStore.Images.Media.DATA, File(dir, displayName).absolutePath)
+                            }
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, photoValues)
+                                ?: throw IllegalStateException("Could not create photo entry")
+                            try {
+                                context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                                    ?: throw IllegalStateException("Could not write photo")
+                                context.contentResolver.update(uri, ContentValues().apply {
+                                    put(MediaStore.Images.Media.IS_PENDING, 0)
+                                }, null, null)
+                            } catch (error: Exception) {
+                                context.contentResolver.delete(uri, null, null)
+                                throw error
+                            }
+                        } else {
+                            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Izzy Cam")
+                                .apply { if (!exists()) mkdirs() }
+                            val destination = File(dir, displayName)
+                            destination.writeBytes(bytes)
+                            MediaScannerConnection.scanFile(context, arrayOf(destination.absolutePath), arrayOf("image/jpeg"), null)
+                        }
+                    }
+                    publishPhoto(name, gradedBytes)
+                    if (saveOriginalToo) publishPhoto(name.removeSuffix(".jpg") + "_ORIGINAL.jpg", originalBytes)
+                    saved = true
                 } catch (error: Exception) {
                     Toast.makeText(context, "Photo save failed: " + error.message, Toast.LENGTH_LONG).show()
                 } finally {
                     temporaryPhoto.delete()
                     isCapturingPhoto = false
                 }
-                if (saved) Toast.makeText(context, "Photo saved to DCIM/Izzy Cam", Toast.LENGTH_SHORT).show()
+                if (saved) Toast.makeText(context, if (saveOriginalToo) "Graded photo and original saved" else "Graded photo saved to DCIM/Izzy Cam", Toast.LENGTH_SHORT).show()
             }
             override fun onError(exception: ImageCaptureException) {
                 temporaryPhoto.delete()
