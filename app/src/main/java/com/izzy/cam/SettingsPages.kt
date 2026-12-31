@@ -307,23 +307,23 @@ private fun Camera2DiscoverPage(report: Camera2DiscoveryReport, onBack: () -> Un
                 Text("‹ BACK", color = NeonLime, fontSize = 12.sp, modifier = Modifier.clickable { onBack() }.padding(8.dp))
             }
             Text("READ-ONLY HARDWARE DISCOVERY • CAMERAS ARE NOT OPENED OR REBOUND", color = TextDim, fontSize = 10.sp)
-            Text("ADVERTISED IDS • \${report.advertisedCameraIds.joinToString()}", color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            Text("PHYSICAL CHILD IDS • \${report.physicalChildIds.joinToString()}", color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text("ADVERTISED IDS • ${report.advertisedCameraIds.joinToString()}", color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text("PHYSICAL CHILD IDS • ${report.physicalChildIds.joinToString()}", color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             report.entries.forEach { entry ->
                 val advanced = isAdvancedCamera2Entry(entry)
                 Column(Modifier.fillMaxWidth().background(CellSurface).padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("CAMERA ID \${entry.cameraId} • \${entry.discoverySource}", color = TextBright, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("CAMERA ID ${entry.cameraId} • ${entry.discoverySource}", color = TextBright, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Text(if (advanced) "ADVANCED SENSOR • MACRO / DEPTH • NOT IN NORMAL LENS SELECTOR" else "STANDARD CAMERA2 ENTRY", color = NeonLime, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    Text("Parent: \${entry.parentLogicalId ?: "None"} • Facing: \${cameraFacingLabel(entry.facing)} • Hardware: \${cameraHardwareLevelLabel(entry.hardwareLevel)}", color = TextDim, fontSize = 10.sp)
-                    Text("Focal: \${entry.focalLengthsMm.joinToString { "\${it}mm" }.ifBlank { "Not reported" }} • Min focus: \${entry.minimumFocusDistance ?: "Not reported"}", color = TextDim, fontSize = 10.sp)
-                    Text("Sensor: \${entry.sensorWidthMm ?: "?"} × \${entry.sensorHeightMm ?: "?"} mm • Pixels: \${entry.pixelWidth ?: "?"} × \${entry.pixelHeight ?: "?"}", color = TextDim, fontSize = 10.sp)
-                    Text("AF modes: \${entry.autofocusModes.joinToString()} • Capabilities: \${cameraCapabilityLabels(entry.capabilities)}", color = TextDim, fontSize = 10.sp)
-                    Text("Metadata: \${if (entry.metadataAvailable) "available" else "unavailable"} • Zoom: \${entry.zoomRatioRange ?: entry.maxDigitalZoom?.toString() ?: "Not reported"}", color = TextDim, fontSize = 10.sp)
+                    Text("Parent: ${entry.parentLogicalId ?: "None"} • Facing: ${cameraFacingLabel(entry.facing)} • Hardware: ${cameraHardwareLevelLabel(entry.hardwareLevel)}", color = TextDim, fontSize = 10.sp)
+                    Text("Focal: ${entry.focalLengthsMm.joinToString { "${it}mm" }.ifBlank { "Not reported" }} • Min focus: ${entry.minimumFocusDistance ?: "Not reported"}", color = TextDim, fontSize = 10.sp)
+                    Text("Sensor: ${entry.sensorWidthMm ?: "?"} × ${entry.sensorHeightMm ?: "?"} mm • Pixels: ${entry.pixelWidth ?: "?"} × ${entry.pixelHeight ?: "?"}", color = TextDim, fontSize = 10.sp)
+                    Text("AF modes: ${entry.autofocusModes.joinToString()} • Capabilities: ${cameraCapabilityLabels(entry.capabilities)}", color = TextDim, fontSize = 10.sp)
+                    Text("Metadata: ${if (entry.metadataAvailable) "available" else "unavailable"} • Zoom: ${entry.zoomRatioRange ?: entry.maxDigitalZoom?.toString() ?: "Not reported"}", color = TextDim, fontSize = 10.sp)
                 }
             }
             Text("CANDIDATE ID PROBES", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             report.probeAttempts.forEach { attempt ->
-                Text("ID \${attempt.cameraId} • \${if (attempt.accepted) "METADATA RETURNED" else "UNAVAILABLE"} • \${attempt.detail}", color = TextDim, fontSize = 10.sp)
+                Text("ID ${attempt.cameraId} • ${if (attempt.accepted) "METADATA RETURNED" else "UNAVAILABLE"} • ${attempt.detail}", color = TextDim, fontSize = 10.sp)
             }
         }
     }

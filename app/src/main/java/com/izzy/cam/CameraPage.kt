@@ -505,7 +505,7 @@ private fun readLensMetadata(
         val chars = characteristicsOverride ?: manager.getCameraCharacteristics(cameraId)
         // Depth-only sensors remain available in the separate Camera2 Discover page,
         // but never enter the normal photographic lens selector.
-        val capabilities = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES).orEmpty()
+        val capabilities = (chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: intArrayOf())
         if (capabilities.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_DEPTH_OUTPUT)) return null
         val facing = chars.get(CameraCharacteristics.LENS_FACING)
             ?: CameraCharacteristics.LENS_FACING_BACK
