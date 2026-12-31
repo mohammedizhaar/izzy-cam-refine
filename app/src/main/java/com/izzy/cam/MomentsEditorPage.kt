@@ -548,6 +548,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
 }
 
 
+@Composable
 fun VueVlogEditorScreen(
     clips: List<RecordedClip>,
     isExporting: Boolean,

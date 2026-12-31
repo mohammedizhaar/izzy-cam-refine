@@ -1835,5 +1835,3 @@ fun DirectRulerSlider(
         }
     }
 }
-
-@Composable

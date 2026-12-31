@@ -202,18 +202,3 @@ internal val AccentNames = listOf("LIME GREEN", "ORANGE", "PURPLE", "BLUE", "YEL
 internal val RecRed = Color(0xFFFF3B30)
 
 data class GalleryMedia(val uri: Uri, val mimeType: String, val displayName: String, val dateAdded: Long, val durationMs: Long = 0L)
-
-@Composable
-fun GalleryVideoPlayer(context: Context, item: GalleryMedia) {
-    val player = remember(item.uri) { VideoView(context) }
-    DisposableEffect(player) {
-        player.setVideoURI(item.uri)
-        player.setOnPreparedListener { mediaPlayer ->
-            mediaPlayer.isLooping = true
-            player.start()
-        }
-        onDispose { player.stopPlayback() }
-    }
-    AndroidView(factory = { player }, modifier = Modifier.fillMaxSize())
-}
-
