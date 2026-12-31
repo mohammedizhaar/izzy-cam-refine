@@ -277,7 +277,7 @@ fun IzzyGalleryScreen(context: Context, onClose: () -> Unit) {
 }
 
 @Composable
-private fun GalleryVideoPlayer(context: Context, item: GalleryMedia) {
+internal fun GalleryVideoPlayer(context: Context, item: GalleryMedia) {
     val player = remember(item.uri) { VideoView(context) }
     DisposableEffect(player) {
         player.setVideoURI(item.uri)
