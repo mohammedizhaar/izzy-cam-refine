@@ -773,6 +773,828 @@ fun VwfndrVueCameraApp() {
     var showSettingsPage by remember { mutableStateOf(false) }
     LaunchedEffect(showSettingsPage) {
         if (showSettingsPage) {
+            cameraXInventory = runCatching {
+                val provider = ProcessCameraProvider.getInstance(context).get()
+                provider.availableCameraInfos.map { info ->
+                    runCatching { Camera2CameraInfo.from(info).cameraId }.getOrElse { info.toString() }
+                }.distinct().sorted().also {
+                    cameraXPhysicalInventory = probeCameraXPhysicalInventory(provider)
+                }
+            }.getOrElse { emptyList() }
+        }
+    }
+    var isPhotoMode by remember { mutableStateOf(false) }
+    var orientationLock by remember { mutableStateOf(lensPreferences.getString("orientation_lock", "AUTO") ?: "AUTO") }
+    LaunchedEffect(orientationLock) { lensPreferences.edit().putString("orientation_lock", orientationLock).apply() }
+    var physicalOrientationDegrees by remember { mutableIntStateOf(0) }
+    var cameraTargetRotation by remember { mutableIntStateOf(Surface.ROTATION_0) }
+    val landscapePreviewRotation = when {
+        physicalOrientationDegrees in 45..134 -> 90f
+        physicalOrientationDegrees in 225..314 -> -90f
+        else -> 90f
+    }
+    val isLandscapeShooting = when (orientationLock) {
+        "LANDSCAPE" -> true
+        "PORTRAIT" -> false
+        else -> physicalOrientationDegrees in 45..134 || physicalOrientationDegrees in 225..314
+    }
+    DisposableEffect(context) {
+        val activity = context as? ComponentActivity
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        val listener = object : OrientationEventListener(context) {
+            override fun onOrientationChanged(orientation: Int) {
+                if (orientation == ORIENTATION_UNKNOWN) return
+                physicalOrientationDegrees = orientation
+                cameraTargetRotation = when {
+                    orientation in 45..134 -> Surface.ROTATION_270
+                    orientation in 225..314 -> Surface.ROTATION_90
+                    orientation in 135..224 -> Surface.ROTATION_180
+                    else -> Surface.ROTATION_0
+                }
+            }
+        }
+        if (listener.canDetectOrientation()) listener.enable()
+        onDispose { listener.disable() }
+    }
+
+    val fpsOptions = listOf(5, 8, 12, 18, 24, 30, 48, 60, 120)
+    val clipDurations = listOf(1, 2, 3, 5, 8, 10, 15, 30, 0)
+    var is1080p by remember { mutableStateOf(lensPreferences.getBoolean("default_1080p", true)) }
+    var fpsIdx by remember { mutableIntStateOf(fpsOptions.indexOf(lensPreferences.getInt("default_fps", 24)).takeIf { it >= 0 } ?: 4) }
+    var clipDurIdx by remember { mutableIntStateOf(clipDurations.indexOf(lensPreferences.getInt("default_clip_seconds", 3)).takeIf { it >= 0 } ?: 2) }
+    LaunchedEffect(is1080p) { lensPreferences.edit().putBoolean("default_1080p", is1080p).apply() }
+    LaunchedEffect(fpsIdx) { lensPreferences.edit().putInt("default_fps", fpsOptions[fpsIdx.coerceIn(fpsOptions.indices)]).apply() }
+    LaunchedEffect(clipDurIdx) { lensPreferences.edit().putInt("default_clip_seconds", clipDurations[clipDurIdx.coerceIn(clipDurations.indices)]).apply() }
+
+    var camera by remember { mutableStateOf<Camera?>(null) }
+    var previewUseCase by remember { mutableStateOf<Preview?>(null) }
+    var videoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
+    var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+    LaunchedEffect(cameraTargetRotation, orientationLock) {
+        val rotation = when (orientationLock) {
+            "LANDSCAPE" -> Surface.ROTATION_90
+            "PORTRAIT" -> Surface.ROTATION_0
+            else -> cameraTargetRotation
+        }
+        // The activity remains portrait-locked. Rotate the PreviewView itself
+        // to match the rotated controls; keep its CameraX target in display
+        // coordinates to avoid applying the landscape rotation twice.
+        previewUseCase?.targetRotation = Surface.ROTATION_0
+        imageCapture?.targetRotation = rotation
+        videoCapture?.targetRotation = rotation
+    }
+    var activeRecording by remember { mutableStateOf<Recording?>(null) }
+    var isRecording by remember { mutableStateOf(false) }
+    var resumeAfterLensSwitch by remember { mutableStateOf(false) }
+    var clipProgress by remember { mutableFloatStateOf(0f) }
+
+    val recordedClips = remember { mutableStateListOf<RecordedClip>() }
+    var isExporting by remember { mutableStateOf(false) }
+    var isCapturingPhoto by remember { mutableStateOf(false) }
+    var flashEnabled by remember { mutableStateOf(false) }
+
+    val currentLens = lensOptions[lensIdx.coerceIn(0, lensOptions.lastIndex)]
+    val currentFps = fpsOptions[fpsIdx]
+    val currentClipSec = clipDurations[clipDurIdx]
+    val coroutineScope = rememberCoroutineScope()
+    val previewView = remember {
+        PreviewView(context).apply {
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            // Preserve source aspect ratio; fit rather than stretch or crop.
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+        }
+    }
+
+    fun startClipRecording(vc: VideoCapture<Recorder>?) {
+        val capture = vc ?: return
+        val fileName = "IZZY_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date())}.mp4"
+        val legacyDir = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
+            "Izzy Cam"
+        ).apply { if (!exists()) mkdirs() }
+        val pendingRecording = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, "DCIM/Izzy Cam")
+                put(MediaStore.Video.Media.IS_PENDING, 1)
+            }
+            val mediaStoreOptions = MediaStoreOutputOptions.Builder(
+                context.contentResolver,
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            ).setContentValues(values).build()
+            capture.output.prepareRecording(context, mediaStoreOptions)
+        } else {
+            val fileOptions = FileOutputOptions.Builder(File(legacyDir, fileName)).build()
+            capture.output.prepareRecording(context, fileOptions)
+        }
+
+        isRecording = true
+        clipProgress = 0f
+        activeRecording = pendingRecording
+            .withAudioEnabled()
+            .start(ContextCompat.getMainExecutor(context)) { event ->
+                if (event is VideoRecordEvent.Finalize) {
+                    isRecording = false
+                    clipProgress = 0f
+                    if (!event.hasError()) {
+                        val savedUri = event.outputResults.outputUri
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && savedUri != Uri.EMPTY) {
+                            val ready = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
+                            context.contentResolver.update(savedUri, ready, null, null)
+                        } else if (savedUri != Uri.EMPTY) {
+                            MediaScannerConnection.scanFile(
+                                context, arrayOf(savedUri.path ?: ""), arrayOf("video/mp4"), null
+                            )
+                        }
+                        Toast.makeText(context, "Clip saved to DCIM/Izzy Cam", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "Video recording failed", Toast.LENGTH_LONG).show()
+                    }
+                    if (resumeAfterLensSwitch) {
+                        resumeAfterLensSwitch = false
+                        startClipRecording(videoCapture)
+                    }
+                }
+            }
+    }
+
+    fun captureStillPhoto() {
+        val capture = imageCapture ?: return
+        if (isCapturingPhoto || isRecording) return
+        isCapturingPhoto = true
+        val name = "IZZY_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date())}.jpg"
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Images.Media.RELATIVE_PATH, "DCIM/Izzy Cam")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            } else {
+                val legacyDir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
+                    "Izzy Cam"
+                ).apply { if (!exists()) mkdirs() }
+                put(MediaStore.Images.Media.DATA, File(legacyDir, name).absolutePath)
+            }
+        }
+        // Stage the JPEG privately before publishing it through MediaStore.
+        // The CameraX video pipeline is not changed.
+        val temporaryPhoto = File(context.cacheDir, "still_" + System.currentTimeMillis() + ".jpg")
+        val output = ImageCapture.OutputFileOptions.Builder(temporaryPhoto).build()
+        capture.takePicture(output, ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageSavedCallback {
+            override fun onImageSaved(result: ImageCapture.OutputFileResults) {
+                var saved = false
+                try {
+                    val header = ByteArray(2)
+                    temporaryPhoto.inputStream().use { input ->
+                        if (input.read(header) == 2 && header[0] == 0xFF.toByte() && header[1] == 0xD8.toByte()) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                                    ?: throw IllegalStateException("Could not create photo entry")
+                                try {
+                                    context.contentResolver.openOutputStream(uri)?.use { outputStream ->
+                                        temporaryPhoto.inputStream().use { inputStream -> inputStream.copyTo(outputStream) }
+                                    } ?: throw IllegalStateException("Could not write photo")
+                                    val ready = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+                                    context.contentResolver.update(uri, ready, null, null)
+                                    saved = true
+                                } catch (error: Exception) {
+                                    context.contentResolver.delete(uri, null, null)
+                                    throw error
+                                }
+                            } else {
+                                val directory = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Izzy Cam")
+                                    .apply { if (!exists()) mkdirs() }
+                                val destination = File(directory, name)
+                                temporaryPhoto.copyTo(destination, overwrite = true)
+                                MediaScannerConnection.scanFile(context, arrayOf(destination.absolutePath), arrayOf("image/jpeg"), null)
+                                saved = true
+                            }
+                        } else throw IllegalStateException("Camera returned an invalid JPEG")
+                    }
+                } catch (error: Exception) {
+                    Toast.makeText(context, "Photo save failed: " + error.message, Toast.LENGTH_LONG).show()
+                } finally {
+                    temporaryPhoto.delete()
+                    isCapturingPhoto = false
+                }
+                if (saved) Toast.makeText(context, "Photo saved to DCIM/Izzy Cam", Toast.LENGTH_SHORT).show()
+            }
+            override fun onError(exception: ImageCaptureException) {
+                temporaryPhoto.delete()
+                isCapturingPhoto = false
+                Toast.makeText(context, "Photo failed: ${exception.message}", Toast.LENGTH_LONG).show()
+            }
+        })
+    }
+
+    fun stopClipRecording() {
+        activeRecording?.stop()
+        activeRecording = null
+    }
+
+    LaunchedEffect(isRecording, currentClipSec) {
+        if (isRecording && currentClipSec > 0) {
+            val totalMs = currentClipSec * 1000L
+            val stepMs = 40L
+            var elapsed = 0L
+            while (isRecording && elapsed < totalMs) {
+                delay(stepMs)
+                elapsed += stepMs
+                clipProgress = (elapsed.toFloat() / totalMs).coerceIn(0f, 1f)
+            }
+            if (isRecording) stopClipRecording()
+        }
+    }
+
+    LaunchedEffect(lensIdx, is1080p, fpsIdx, isPhotoMode) {
+        try {
+            val provider = ProcessCameraProvider.getInstance(context).get()
+            provider.unbindAll()
+
+        val previewRatio = AspectRatio.RATIO_16_9
+        val previewBuilder = Preview.Builder()
+            .setTargetAspectRatio(previewRatio)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) {
+            Camera2Interop.Extender(previewBuilder)
+                .setPhysicalCameraId(currentLens.physicalCameraId)
+        }
+        val preview = previewBuilder.build().also {
+            it.setSurfaceProvider(previewView.surfaceProvider)
+            previewUseCase = it
+            it.targetRotation = Surface.ROTATION_0
+        }
+
+        val preferredQuality = if (is1080p && !currentLens.isMacro) Quality.FHD else Quality.HD
+        val qualitySelector = QualitySelector.fromOrderedList(
+            listOf(preferredQuality, Quality.HD, Quality.SD)
+        )
+        val recorder = Recorder.Builder()
+            .setQualitySelector(qualitySelector)
+            .build()
+        // Give CameraX the requested capture rate as a use-case target.
+        // Camera2Interop below still selects the nearest range actually exposed
+        // by this lens; low-FPS modes are finalized by frame dropping on export.
+        val videoBuilder = VideoCapture.Builder(recorder)
+            .setTargetFrameRate(Range(currentFps, currentFps))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) {
+            Camera2Interop.Extender(videoBuilder)
+                .setPhysicalCameraId(currentLens.physicalCameraId)
+        }
+        val vc = videoBuilder.build().also { it.targetRotation = cameraTargetRotation }
+        videoCapture = vc
+        val stillBuilder = ImageCapture.Builder()
+            // Keep still capture aligned with the 9:16 portrait viewfinder.
+            .setTargetAspectRatio(AspectRatio.RATIO_16_9)
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) {
+            Camera2Interop.Extender(stillBuilder)
+                .setPhysicalCameraId(currentLens.physicalCameraId)
+        }
+        val stillCapture = stillBuilder.build().also { it.targetRotation = cameraTargetRotation }
+        imageCapture = stillCapture
+
+        val selector = if (currentLens.useDirectIdFilter && currentLens.cameraId.isNotBlank()) {
+            CameraSelector.Builder()
+                .addCameraFilter(CameraFilter { cameraInfos: List<CameraInfo> ->
+                    cameraInfos.filter { info ->
+                        Camera2CameraInfo.from(info).cameraId == currentLens.cameraId
+                    }
+                })
+                .build()
+        } else if (currentLens.isFront) {
+            CameraSelector.DEFAULT_FRONT_CAMERA
+        } else {
+            CameraSelector.DEFAULT_BACK_CAMERA
+        }
+
+        val cam = provider.bindToLifecycle(lifecycleOwner, selector, preview, vc, stillCapture)
+        camera = cam
+        val minZoom = cam.cameraInfo.zoomState.value?.minZoomRatio ?: 1f
+        val maxZoom = cam.cameraInfo.zoomState.value?.maxZoomRatio ?: 4f
+        val requestedZoom = if (currentLens.physicalCameraId != null) 1f else currentLens.zoomRatio
+        cam.cameraControl.setZoomRatio(requestedZoom.coerceIn(minZoom, maxZoom))
+        if (resumeAfterLensSwitch) startClipRecording(vc)
+        } catch (e: Exception) {
+            camera = null
+            videoCapture = null
+            imageCapture = null
+            if (resumeAfterLensSwitch) resumeAfterLensSwitch = false
+            Toast.makeText(
+                context,
+                "Camera startup failed: ${e.cause?.message ?: e.message ?: "unsupported camera"}",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    LaunchedEffect(camera, flashEnabled, isPhotoMode) {
+        val cam = camera ?: return@LaunchedEffect
+        if (!cam.cameraInfo.hasFlashUnit()) {
+            if (flashEnabled) flashEnabled = false
+            return@LaunchedEffect
+        }
+        if (isPhotoMode) {
+            cam.cameraControl.enableTorch(false)
+            imageCapture?.flashMode = if (flashEnabled) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
+        } else {
+            imageCapture?.flashMode = ImageCapture.FLASH_MODE_OFF
+            cam.cameraControl.enableTorch(flashEnabled)
+        }
+    }
+
+    LaunchedEffect(camera, speedNorm, isoNorm, evNorm, focusNorm, fpsIdx, isPhotoMode) {
+        val cam = camera ?: return@LaunchedEffect
+        val info = Camera2CameraInfo.from(cam.cameraInfo)
+        val control = Camera2CameraControl.from(cam.cameraControl)
+        val lensCharacteristics = activeLensCharacteristics(context, cam, currentLens)
+
+        val isoRange = lensCharacteristics?.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+            ?: info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+            ?: Range(100, 3200)
+        val expRange = lensCharacteristics?.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
+            ?: info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
+            ?: Range(1_000_000L, 100_000_000L)
+        val maxFrameDuration = lensCharacteristics?.get(CameraCharacteristics.SENSOR_INFO_MAX_FRAME_DURATION)
+            ?: info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_MAX_FRAME_DURATION)
+            ?: 30_000_000_000L
+        val capabilities = lensCharacteristics?.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+            ?: info.getCameraCharacteristic(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+        val manualSensor = capabilities?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR) ?: false
+        val minFocus = lensCharacteristics?.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE)
+            ?: info.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE)
+            ?: 0f
+        val availableFpsRanges = lensCharacteristics?.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+            ?: info.getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+
+        val builder = CaptureRequestOptions.Builder()
+
+        // Request the selected FPS instead of clamping every choice to 24 FPS.
+        // Camera2 only accepts ranges advertised by this specific camera. For
+        // rates outside those ranges, use the closest native range; sub-24 FPS
+        // is additionally applied during final export via FrameDropEffect.
+        val desiredFps = currentFps
+        val bestRange = availableFpsRanges?.minByOrNull { range ->
+            val distance = when {
+                desiredFps in range.lower..range.upper -> 0
+                desiredFps < range.lower -> range.lower - desiredFps
+                else -> desiredFps - range.upper
+            }
+            distance * 1000 + (range.upper - range.lower)
+        } ?: Range(24, 30)
+        builder.setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, bestRange)
+
+        val hasManualExposure = (speedNorm != null || isoNorm != null) && manualSensor
+        if (hasManualExposure) {
+            builder.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
+            val isoVal = isoNorm?.let {
+                (isoRange.lower + it * (isoRange.upper - isoRange.lower)).roundToInt()
+            } ?: 400
+            val minNs = expRange.lower.coerceAtLeast(1L)
+            val frameIntervalNs = 1_000_000_000L / currentFps.coerceAtLeast(1)
+            val photoMaxNs = minOf(expRange.upper, maxFrameDuration, 30_000_000_000L)
+            // At 5 fps this allows up to 200 ms (1/5s), if this physical
+            // sensor supports manual exposure and can sustain that frame interval.
+            val videoMaxNs = minOf(
+                expRange.upper,
+                maxFrameDuration,
+                if (manualSensor) frameIntervalNs else 66_666_666L
+            )
+            val maxNs = if (isPhotoMode) photoMaxNs else videoMaxNs
+            val expVal = speedNorm?.let { norm ->
+                val minLog = kotlin.math.ln(minNs.toDouble())
+                val maxLog = kotlin.math.ln(maxNs.coerceAtLeast(minNs).toDouble())
+                kotlin.math.exp(minLog + norm * (maxLog - minLog)).toLong()
+            } ?: 16_666_666L
+            val appliedExposureNs = expVal.coerceAtMost(maxNs)
+            val requestedFrameDurationNs = (if (isPhotoMode) {
+                maxOf(appliedExposureNs + 1_000_000L, frameIntervalNs)
+            } else {
+                maxOf(appliedExposureNs, frameIntervalNs)
+            }).coerceAtMost(maxFrameDuration)
+            builder.setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, isoVal)
+            builder.setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, appliedExposureNs)
+            builder.setCaptureRequestOption(CaptureRequest.SENSOR_FRAME_DURATION, requestedFrameDurationNs)
+        } else {
+            builder.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+            val evRange = cam.cameraInfo.exposureState.exposureCompensationRange
+            if (evRange.upper > evRange.lower) {
+                val evIdx = (evRange.lower + evNorm * (evRange.upper - evRange.lower)).roundToInt()
+                cam.cameraControl.setExposureCompensationIndex(evIdx)
+            }
+        }
+
+        if (focusNorm != null && minFocus > 0f) {
+            builder.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
+            builder.setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE, focusNorm!! * minFocus)
+        } else {
+            builder.setCaptureRequestOption(
+                CaptureRequest.CONTROL_AF_MODE,
+                if (isPhotoMode) CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE
+                else CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO
+            )
+        }
+
+        control.setCaptureRequestOptions(builder.build())
+    }
+
+    val activeDialValue = when (activeDialTarget) {
+        DialTarget.SHUTTER -> speedNorm ?: 0.35f
+        DialTarget.EV -> evNorm
+        DialTarget.ISO -> isoNorm ?: 0.25f
+        DialTarget.FOCUS -> focusNorm ?: 0.5f
+        DialTarget.CLIP -> clipDurIdx.toFloat() / (clipDurations.size - 1).coerceAtLeast(1)
+    }
+
+    val speedButtonValue = speedNorm?.let { norm ->
+        val activeRange = supportedShutterRange(context, camera, currentLens, isPhotoMode, currentFps)
+        val minNs = activeRange?.lower?.coerceAtLeast(1L) ?: 1_000_000L
+        val maxNs = activeRange?.upper ?: 66_666_666L
+        val exposureNs = kotlin.math.exp(kotlin.math.ln(minNs.toDouble()) + norm * (kotlin.math.ln(maxNs.coerceAtLeast(minNs).toDouble()) - kotlin.math.ln(minNs.toDouble()))).toLong()
+        formatShutterTime(exposureNs)
+    } ?: "AUTO"
+    val evButtonValue = formatEvFraction(evNorm)
+    val isoButtonValue = isoNorm?.let { "${(100 + it * 3100).roundToInt()}" } ?: "AUTO"
+    val focusButtonValue = focusNorm?.let { "${(it * 100).roundToInt()}%" } ?: "AF"
+    val clipButtonValue = if (currentClipSec == 0) "FREE" else "${currentClipSec}S"
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BgBlack)
+            .systemBarsPadding()
+            .pointerInput(showGallery, showMoments, isRecording) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val beganAtRightEdge = down.position.x >= size.width - 36.dp.toPx()
+                    val beganAtLeftEdge = down.position.x <= 36.dp.toPx()
+                    var totalX = 0f
+                    var totalY = 0f
+                    var navigated = false
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        totalX += change.position.x - change.previousPosition.x
+                        totalY += change.position.y - change.previousPosition.y
+                        val horizontal = kotlin.math.abs(totalX) > kotlin.math.abs(totalY) * 1.25f
+                        if (!navigated && !showGallery && !showMoments && !isRecording && horizontal) {
+                            if (beganAtRightEdge && totalX < -64.dp.toPx()) {
+                                navigated = true
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                showGallery = true
+                            } else if (beganAtLeftEdge && totalX > 64.dp.toPx()) {
+                                navigated = true
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                showMoments = true
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            }
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // 1. CLEAN FULL-TOP VIEWFINDER PREVIEW (SWIPE LEFT FOR GALLERY/EDITOR)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clipToBounds()
+                    .pointerInput(isRecording) {
+                        var dy = 0f
+                        detectVerticalDragGestures(
+                            onDragEnd = {
+                                if (dy < -50f && !isRecording) {
+                                    if (isSettingsExpanded) showSettingsPage = true else isSettingsExpanded = true
+                                } else if (dy > 50f) {
+                                    isSettingsExpanded = false
+                                }
+                                dy = 0f
+                            }
+                        ) { _, dragAmount -> dy += dragAmount }
+                    }
+            ) {
+                // Keep the camera preview in its natural device orientation.
+                // Capture use-case target rotations still control saved media orientation.
+                AndroidView(
+                    factory = { previewView },
+                    modifier = Modifier.fillMaxSize()
+                )
+                if (activeFilter.overlay != Color.Transparent) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(activeFilter.overlay)
+                    )
+                }
+
+
+            }
+
+            // 2. DIRECT-TRACKING RULER SLIDER
+            DirectRulerSlider(
+                activeLabel = activeDialTarget.label,
+                minLabel = when (activeDialTarget) {
+                    DialTarget.SHUTTER -> supportedShutterRange(context, camera, currentLens, isPhotoMode, currentFps)?.lower?.let { formatShutterTime(it) } ?: "AUTO"
+                    DialTarget.EV -> "-2.0"
+                    DialTarget.ISO -> "100"
+                    DialTarget.FOCUS -> "FAR"
+                    DialTarget.CLIP -> "1S"
+                },
+                maxLabel = when (activeDialTarget) {
+                    DialTarget.SHUTTER -> supportedShutterRange(context, camera, currentLens, isPhotoMode, currentFps)?.upper?.let { formatShutterTime(it) } ?: "AUTO"
+                    DialTarget.EV -> "+2.0"
+                    DialTarget.ISO -> "3200"
+                    DialTarget.FOCUS -> "NEAR"
+                    DialTarget.CLIP -> "FREE"
+                },
+                value = activeDialValue,
+                onValueChange = { next ->
+                    when (activeDialTarget) {
+                        DialTarget.SHUTTER -> speedNorm = next
+                        DialTarget.EV -> {
+                            if (speedNorm != null || isoNorm != null) {
+                                speedNorm = null
+                                isoNorm = null
+                            }
+                            evNorm = next
+                        }
+                        DialTarget.ISO -> isoNorm = next
+                        DialTarget.FOCUS -> focusNorm = next
+                        DialTarget.CLIP -> {
+                            clipDurIdx = (next * (clipDurations.size - 1)).roundToInt()
+                                .coerceIn(0, clipDurations.lastIndex)
+                        }
+                    }
+                },
+                onDoubleTap = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    when (activeDialTarget) {
+                        DialTarget.SHUTTER -> speedNorm = null
+                        DialTarget.EV -> evNorm = 0.5f
+                        DialTarget.ISO -> isoNorm = null
+                        DialTarget.FOCUS -> focusNorm = null
+                        DialTarget.CLIP -> clipDurIdx = 2
+                    }
+                }
+            )
+
+            // 3. CLEAN 3-ROW BUTTON GRID (NO EXTRA BOTTOM ROW)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(GridLine),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                // ROW 1: SPEED | EV | ISO | FOCUS
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(80.dp),
+                    horizontalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    VwfndrGridCell(
+                        modifier = Modifier.weight(1f),
+                        topLabel = "SPEED",
+                        onDoubleClick = { speedNorm = null },
+                        mainValue = speedButtonValue,
+                        isSelected = activeDialTarget == DialTarget.SHUTTER,
+                        isDimmed = speedNorm == null && activeDialTarget != DialTarget.SHUTTER,
+                        rotateText = isLandscapeShooting,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            activeDialTarget = DialTarget.SHUTTER
+                            if (speedNorm == null) speedNorm = 0.35f
+                        }
+                    )
+                    VwfndrGridCell(
+                        modifier = Modifier.weight(1f),
+                        topLabel = "EV",
+                        onDoubleClick = { evNorm = 0.5f; speedNorm = null; isoNorm = null },
+                        mainValue = evButtonValue,
+                        isSelected = activeDialTarget == DialTarget.EV,
+                        isDimmed = false,
+                        rotateText = isLandscapeShooting,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            activeDialTarget = DialTarget.EV
+                        }
+                    )
+                    VwfndrGridCell(
+                        modifier = Modifier.weight(1f),
+                        topLabel = "ISO",
+                        onDoubleClick = { isoNorm = null },
+                        mainValue = isoButtonValue,
+                        isSelected = activeDialTarget == DialTarget.ISO,
+                        isDimmed = isoNorm == null && activeDialTarget != DialTarget.ISO,
+                        rotateText = isLandscapeShooting,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            activeDialTarget = DialTarget.ISO
+                            if (isoNorm == null) isoNorm = 0.25f
+                        }
+                    )
+                    VwfndrGridCell(
+                        modifier = Modifier.weight(1f),
+                        topLabel = "FOCUS",
+                        onDoubleClick = { focusNorm = null },
+                        mainValue = focusButtonValue,
+                        isSelected = activeDialTarget == DialTarget.FOCUS,
+                        isDimmed = focusNorm == null && activeDialTarget != DialTarget.FOCUS,
+                        rotateText = isLandscapeShooting,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            activeDialTarget = DialTarget.FOCUS
+                            if (focusNorm == null) focusNorm = 0.5f
+                        }
+                    )
+                }
+
+                // ROW 2: LENS | FILTER | WIDE SHUTTER BUTTON (covers 2 tiles)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(82.dp),
+                    horizontalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    VwfndrGridCell(
+                        modifier = Modifier.weight(1f),
+                        topLabel = "LENS",
+                        mainValue = currentLens.mmLabel,
+                        isSelected = false,
+                        isDimmed = false,
+                        rotateText = isLandscapeShooting,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (isRecording) {
+                                resumeAfterLensSwitch = true
+                                stopClipRecording()
+                            }
+                            lensIdx = (lensIdx + 1) % lensOptions.size
+                        }
+                    )
+
+                    VwfndrGridCell(
+                        modifier = Modifier.weight(1f),
+                        topLabel = "FILTER",
+                        mainValue = activeFilter.label,
+                        isSelected = activeFilter != FilmFilter.NATURAL,
+                        isDimmed = false,
+                        rotateText = isLandscapeShooting,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            val next = (activeFilter.ordinal + 1) % FilmFilter.entries.size
+                            activeFilter = FilmFilter.entries[next]
+                        }
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .weight(2f)
+                            .fillMaxHeight()
+                            .background(CellSurface)
+                            .pointerInput(isPhotoMode, isRecording) {
+                                var dragX = 0f
+                                detectHorizontalDragGestures(
+                                    onHorizontalDrag = { _, amount -> dragX += amount },
+                                    onDragEnd = {
+                                        if (!isRecording && kotlin.math.abs(dragX) > 48f) {
+                                            isPhotoMode = dragX > 0f
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        }
+                                        dragX = 0f
+                                    }
+                                )
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(CircleShape)
+                                .background(
+                                    when {
+                                        isRecording -> RecRed
+                                        else -> NeonLime
+                                    }
+                                )
+                                .clickable(enabled = !isExporting && !isCapturingPhoto) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    if (isPhotoMode) {
+                                        captureStillPhoto()
+                                    } else if (isRecording) {
+                                        resumeAfterLensSwitch = false
+                                        stopClipRecording()
+                                    } else {
+                                        startClipRecording(videoCapture)
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isRecording && currentClipSec > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .fillMaxWidth(clipProgress.coerceIn(0.05f, 1f))
+                                        .align(Alignment.CenterStart)
+                                        .background(Color.Black.copy(alpha = 0.25f))
+                                )
+                            }
+                            if (isRecording) {
+                                Box(modifier = Modifier.size(18.dp).background(Color.White, RoundedCornerShape(3.dp)))
+                            } else if (isPhotoMode) {
+                                Box(modifier = Modifier.size(25.dp).clip(CircleShape).background(Color.Black))
+                            } else {
+                                Canvas(modifier = Modifier.size(24.dp)) {
+                                    val c = Color.Black
+                                    val sw = 1.8.dp.toPx()
+                                    drawLine(c, Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), sw)
+                                    drawLine(c, Offset(size.width / 2f, 0f), Offset(size.width / 2f, size.height), sw)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ROW 3: RESOLUTION | FRAME RATE | CLIP LENGTH | FLASH
+            AnimatedVisibility(
+                visible = isSettingsExpanded && !isRecording,
+                enter = expandVertically(expandFrom = Alignment.Bottom),
+                exit = shrinkVertically(shrinkTowards = Alignment.Bottom)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(74.dp)
+                        .background(GridLine)
+                        .padding(top = 1.dp),
+                    horizontalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    VwfndrGridCell(
+                        modifier = Modifier.weight(1f),
+                        topLabel = "RESOLUTION",
+                        mainValue = if (is1080p) "1080P" else "720P",
+                        isSelected = false,
+                        isDimmed = false,
+                        rotateText = isLandscapeShooting,
+                        onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); is1080p = !is1080p }
+                    )
+                    VwfndrGridCell(
+                        modifier = Modifier.weight(1f),
+                        topLabel = "FRAME RATE",
+                        mainValue = "${currentFps} FPS",
+                        isSelected = false,
+                        isDimmed = false,
+                        rotateText = isLandscapeShooting,
+                        onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); fpsIdx = (fpsIdx + 1) % fpsOptions.size }
+                    )
+                    VwfndrGridCell(
+                        modifier = Modifier.weight(1f),
+                        topLabel = "CLIP LENGTH",
+                        mainValue = clipButtonValue,
+                        isSelected = activeDialTarget == DialTarget.CLIP,
+                        isDimmed = false,
+                        rotateText = isLandscapeShooting,
+                        onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); activeDialTarget = DialTarget.CLIP }
+                    )
+                    val hasFlash = camera?.cameraInfo?.hasFlashUnit() == true
+                    VwfndrGridCell(
+                        modifier = Modifier.weight(1f),
+                        topLabel = "FLASH",
+                        mainValue = if (!hasFlash) "N/A" else if (flashEnabled) "ON" else "OFF",
+                        isSelected = flashEnabled && hasFlash,
+                        isDimmed = !hasFlash,
+                        rotateText = isLandscapeShooting,
+                        onClick = { if (hasFlash) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); flashEnabled = !flashEnabled } }
+                    )
+                }
+            }
+
+            // ROW 4: orientation tile plus three reserved tiles for future options.
+            AnimatedVisibility(visible = isSettingsExpanded && !isRecording, enter = expandVertically(expandFrom = Alignment.Bottom), exit = shrinkVertically(shrinkTowards = Alignment.Bottom)) {
+                Row(Modifier.fillMaxWidth().height(74.dp).background(GridLine).padding(top = 1.dp), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                    VwfndrGridCell(Modifier.weight(1f), "ORIENTATION", orientationLock, true, false, rotateText = isLandscapeShooting, onClick = {
+                        orientationLock = when (orientationLock) { "AUTO" -> "PORTRAIT"; "PORTRAIT" -> "LANDSCAPE"; else -> "AUTO" }
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    })
+                    repeat(3) { Box(Modifier.weight(1f).fillMaxHeight().background(CellSurface)) }
+                }
+            }
+        }
+
+        // Reserve the narrow right edge for the in-app gallery gesture rather
+        // than letting Android's back gesture swallow the swipe.
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .width(36.dp)
+                .systemGestureExclusion()
+        )
+
+        if (showSettingsPage) {
             IzzySettingsPage(
                 accentColorIndex = accentColorIndex,
                 onAccentColor = { accentColorIndex = it; NeonLime = AccentPalette[it] },
