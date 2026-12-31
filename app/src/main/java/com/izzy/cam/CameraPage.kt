@@ -1599,7 +1599,7 @@ fun VwfndrVueCameraApp() {
                 accentColorIndex = accentColorIndex,
                 onAccentColor = { accentColorIndex = it; NeonLime = AccentPalette[it] },
                 onClose = { showSettingsPage = false; isSettingsExpanded = true },
-                cameraSettingsContent = {
+                cameraSettingsContent = { onBack ->
                     CameraSettingsPage(
                 is1080p = is1080p,
                 onResolution = { is1080p = it },
@@ -1636,7 +1636,7 @@ fun VwfndrVueCameraApp() {
                     }
                 },
                 onOpenEditor = { },
-                onClose = { showSettingsPage = false; isSettingsExpanded = true }
+                onClose = { onBack() }
                     )
                 }
             )
@@ -1743,8 +1743,8 @@ fun CameraSettingsPage(
     Box(Modifier.fillMaxSize().background(BgBlack).systemBarsPadding()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("settings", color = TextBright, fontSize = 34.sp, fontWeight = FontWeight.Light)
-                Text("DONE  ✕", color = NeonLime, fontSize = 12.sp, modifier = Modifier.clickable { onClose() }.padding(8.dp))
+                Text("camera", color = TextBright, fontSize = 34.sp, fontWeight = FontWeight.Light)
+                Text("‹ BACK", color = NeonLime, fontSize = 12.sp, modifier = Modifier.clickable { onClose() }.padding(8.dp))
             }
             Text("VIDEO QUALITY", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             SettingsChoiceRow("resolution", if (is1080p) "1080P" else "720P", "TAP TO CHANGE") { onResolution(!is1080p) }

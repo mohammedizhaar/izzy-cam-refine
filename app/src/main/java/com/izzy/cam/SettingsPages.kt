@@ -18,12 +18,12 @@ fun IzzySettingsPage(
     accentColorIndex: Int,
     onAccentColor: (Int) -> Unit,
     onClose: () -> Unit,
-    cameraSettingsContent: @Composable () -> Unit
+    cameraSettingsContent: @Composable (onBack: () -> Unit) -> Unit
 ) {
     var selectedPage by remember { mutableStateOf<String?>(null) }
     when (selectedPage) {
         "app" -> AppSettingsPage(accentColorIndex, onAccentColor) { selectedPage = null }
-        "camera" -> cameraSettingsContent()
+        "camera" -> cameraSettingsContent { selectedPage = null }
         "moments" -> SettingsCategoryPage(
             title = "moments",
             eyebrow = "VIDEO CREATION",
