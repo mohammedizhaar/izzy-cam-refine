@@ -1555,7 +1555,7 @@ fun VwfndrVueCameraApp() {
         modifier = Modifier
             .fillMaxSize()
             .background(BgBlack)
-            .systemBarsPadding()
+            .navigationBarsPadding()
             .pointerInput(showGallery, showMoments, isRecording) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -1585,7 +1585,11 @@ fun VwfndrVueCameraApp() {
                 }
             }
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            // Derive both control rows from the available screen height. The preview
+            // takes the rest, so the two rows always stay exactly the same height.
+            val cameraButtonRowHeight = ((maxHeight - 21.dp) * 0.115f).coerceIn(64.dp, 96.dp)
+            Column(modifier = Modifier.fillMaxSize()) {
             // 1. CLEAN FULL-TOP VIEWFINDER PREVIEW (SWIPE LEFT FOR GALLERY/EDITOR)
             Box(
                 modifier = Modifier
@@ -1752,7 +1756,7 @@ fun VwfndrVueCameraApp() {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(80.dp),
+                        .height(cameraButtonRowHeight),
                     horizontalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
                     VwfndrGridCell(
@@ -1816,7 +1820,7 @@ fun VwfndrVueCameraApp() {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(82.dp),
+                        .height(cameraButtonRowHeight),
                     horizontalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
                     VwfndrGridCell(
@@ -2001,6 +2005,7 @@ fun VwfndrVueCameraApp() {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     })
                 }
+            }
             }
         }
 
@@ -2205,7 +2210,7 @@ fun DirectRulerSlider(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(42.dp)
+            .height(21.dp)
             .background(Color(0xFF070708))
             .border(0.5.dp, GridLine)
             .pointerInput(Unit) {
@@ -2250,7 +2255,7 @@ fun DirectRulerSlider(
             val trackEnd = size.width - padPx
             val trackW = (trackEnd - trackStart).coerceAtLeast(1f)
             val thumbX = trackStart + value.coerceIn(0f, 1f) * trackW
-            val centerY = size.height * 0.62f
+            val centerY = size.height * 0.58f
 
             val totalTicks = detentCount
             for (i in 0..totalTicks) {
@@ -2258,16 +2263,16 @@ fun DirectRulerSlider(
                 val isMajor = i % 6 == 0
                 val isMid = i % 3 == 0
                 val tickH = when {
-                    isMajor -> 12.dp.toPx()
-                    isMid -> 9.dp.toPx()
-                    else -> 6.dp.toPx()
+                    isMajor -> 6.dp.toPx()
+                    isMid -> 4.5.dp.toPx()
+                    else -> 3.dp.toPx()
                 }
                 val passed = tx <= thumbX
                 drawLine(
                     color = if (passed) NeonLime.copy(alpha = 0.75f) else Color(0xFF4A4A52),
                     start = Offset(tx, centerY - tickH / 2f),
                     end = Offset(tx, centerY + tickH / 2f),
-                    strokeWidth = if (isMajor) 1.5.dp.toPx() else 1.dp.toPx()
+                    strokeWidth = if (isMajor) 0.75.dp.toPx() else 0.5.dp.toPx()
                 )
             }
 
@@ -2275,11 +2280,11 @@ fun DirectRulerSlider(
                 color = NeonLime,
                 start = Offset(trackStart, centerY),
                 end = Offset(thumbX, centerY),
-                strokeWidth = 1.6.dp.toPx()
+                strokeWidth = 0.8.dp.toPx()
             )
 
-            val thumbW = 10.dp.toPx()
-            val thumbH = 20.dp.toPx()
+            val thumbW = 6.dp.toPx()
+            val thumbH = 10.dp.toPx()
             drawRoundRect(
                 color = NeonLime,
                 topLeft = Offset(thumbX - thumbW / 2f, centerY - thumbH / 2f),
@@ -2288,9 +2293,9 @@ fun DirectRulerSlider(
             )
             drawLine(
                 color = Color.Black,
-                start = Offset(thumbX, centerY - 7.dp.toPx()),
-                end = Offset(thumbX, centerY + 7.dp.toPx()),
-                strokeWidth = 1.8.dp.toPx()
+                start = Offset(thumbX, centerY - 3.5.dp.toPx()),
+                end = Offset(thumbX, centerY + 3.5.dp.toPx()),
+                strokeWidth = 0.9.dp.toPx()
             )
         }
 
