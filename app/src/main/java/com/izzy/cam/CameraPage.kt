@@ -833,6 +833,15 @@ fun VwfndrVueCameraApp() {
         .ifEmpty { listOf(DetectedLens("", "AUTO", "BACK", false, false, useDirectIdFilter = false)) }
     val normalLensOptions = lensOptions
     var lensIdx by remember { mutableIntStateOf(0) }
+    var pendingCamera2LensSelection by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pendingCamera2LensSelection, lensOptions) {
+        val cameraId = pendingCamera2LensSelection ?: return@LaunchedEffect
+        val index = lensOptions.indexOfFirst { it.cameraId == cameraId && it.subLabel.startsWith("CAMERA2 • ID") }
+        if (index >= 0) {
+            lensIdx = index
+            pendingCamera2LensSelection = null
+        }
+    }
 
     val filmPreferences = remember { context.getSharedPreferences("izzy_camera_preferences", Context.MODE_PRIVATE) }
     var activeFilter by remember {
@@ -1996,6 +2005,39 @@ fun VwfndrVueCameraApp() {
                 cameraXInventory = cameraXInventory,
                 cameraXPhysicalInventory = cameraXPhysicalInventory,
                 camera2DiscoveryReport = camera2DiscoveryReport,
+                camera2LensControlEntries = camera2LensControlEntries,
+                camera2DiscoveryEnabled = camera2DiscoveryEnabled,
+                onToggleCamera2Discovery = { enabled ->
+                    camera2DiscoveryEnabled = enabled
+                    lensPreferences.edit().putBoolean("camera2_lens_discovery_enabled", enabled).apply()
+                    if (!enabled) {
+                        camera2DiscoveryReport = Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList())
+                        selectedCamera2LensId = null
+                        useCamera2DiscoveredLens = false
+                    }
+                },
+                enabledCamera2Ids = enabledCamera2Ids,
+                onToggleCamera2Lens = { id ->
+                    val next = if (id in enabledCamera2Ids) enabledCamera2Ids - id else enabledCamera2Ids + id
+                    enabledCamera2Ids = next
+                    lensPreferences.edit().putStringSet("enabled_camera2_lens_ids", next).apply()
+                    if (id in next) {
+                        activeDialTarget = DialTarget.LENS
+                        pendingCamera2LensSelection = id
+                    }
+                    if (selectedCamera2LensId == id && id !in next) {
+                        selectedCamera2LensId = null
+                        useCamera2DiscoveredLens = false
+                    }
+                },
+                onRescanCamera2 = {
+                    coroutineScope.launch {
+                        camera2DiscoveryReport = withContext(Dispatchers.IO) {
+                            runCatching { Camera2LensDiscoverer.discover(context) }
+                                .getOrElse { Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList()) }
+                        }
+                    }
+                },
                 sensorNames = cameraSensorNames,
                 onSensorNameChange = { key, value ->
                     val updated = cameraSensorNames.toMutableMap()

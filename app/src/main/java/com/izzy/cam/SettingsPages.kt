@@ -176,6 +176,12 @@ fun CameraSettingsPage(
     cameraXInventory: List<String>,
     cameraXPhysicalInventory: List<CameraXPhysicalDiagnostic>,
     camera2DiscoveryReport: Camera2DiscoveryReport,
+    camera2LensControlEntries: List<Camera2DiscoveryEntry>,
+    camera2DiscoveryEnabled: Boolean,
+    onToggleCamera2Discovery: (Boolean) -> Unit,
+    enabledCamera2Ids: Set<String>,
+    onToggleCamera2Lens: (String) -> Unit,
+    onRescanCamera2: () -> Unit,
     sensorNames: Map<String, String>,
     onSensorNameChange: (String, String) -> Unit,
     disabledLensKeys: Set<String>,
@@ -206,6 +212,19 @@ fun CameraSettingsPage(
             Text("CAMERA CONTROLS", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             SettingsChoiceRow("EXPOSURE / ISO / FOCUS", "RESET TO AUTO", "CLEAR MANUAL OVERRIDES", onResetExposure)
             SettingsChoiceRow("Camera2 Discover", "OPEN", "READ-ONLY CAMERA ID AND SENSOR INVENTORY") { showCamera2DiscoverPage = true }
+            SettingsChoiceRow(
+                "Camera2 lens discovery",
+                if (camera2DiscoveryEnabled) "ON" else "OFF",
+                "SCAN FOR ADDITIONAL LENSES • OFF BY DEFAULT"
+            ) { onToggleCamera2Discovery(!camera2DiscoveryEnabled) }
+            if (camera2DiscoveryEnabled) {
+                SettingsChoiceRow(
+                    "Rescan Camera2 lenses",
+                    "${camera2DiscoveryReport.entries.size} FOUND",
+                    "REFRESH READ-ONLY INVENTORY",
+                    onRescanCamera2
+                )
+            }
             Text("CAMERA API DIAGNOSTICS", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             Text("Independent read-only inventories. Camera1 entries are legacy indices; CameraX entries are the IDs CameraX can bind. Neither diagnostic changes the active camera session.", color = TextDim, fontSize = 10.sp)
             Text("CAMERA1 LEGACY • ${legacyInventory.size} ENTRIES", color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -311,6 +330,29 @@ fun CameraSettingsPage(
                         Text("ID ${lens.physicalCameraId ?: lens.cameraId}", color = TextDim, fontSize = 9.sp)
                     }
                     Text(if (disabled) "HIDDEN" else "VISIBLE", color = if (disabled) TextDim else NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            if (camera2DiscoveryEnabled) {
+                Text("ADDITIONAL CAMERA2 LENSES", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("Enable a newly discovered standard lens to add it to the camera's LENS tile. Macro and depth sensors remain advanced-only and are not added here.", color = TextDim, fontSize = 10.sp)
+                if (camera2LensControlEntries.isEmpty()) {
+                    Text("No additional standard lenses found. Run a rescan after enabling discovery.", color = TextDim, fontSize = 10.sp)
+                } else {
+                    camera2LensControlEntries.forEach { entry ->
+                        val enabled = entry.cameraId in enabledCamera2Ids
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(CellSurface)
+                                .clickable { onToggleCamera2Lens(entry.cameraId) }.padding(13.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text("${camera2LensDisplayLabel(entry)} • ID ${entry.cameraId}", color = if (enabled) TextBright else TextDim, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("Camera2 additional lens", color = TextDim, fontSize = 9.sp)
+                            }
+                            Text(if (enabled) "ON • IN LENS TILE" else "ADD TO LENS TILE", color = if (enabled) NeonLime else TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
             }
             Text("Long photo exposures are limited by the selected camera sensor's hardware range, up to 30 seconds.", color = TextDim, fontSize = 11.sp)
