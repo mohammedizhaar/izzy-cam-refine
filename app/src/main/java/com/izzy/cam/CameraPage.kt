@@ -1015,6 +1015,62 @@ fun VwfndrVueCameraApp() {
         activeRecording = null
     }
 
+    suspend fun captureTimelapseFrame(file: File): Boolean {
+        val result = CompletableDeferred<Boolean>()
+        val capture = imageCapture ?: return false
+        capture.takePicture(ImageCapture.OutputFileOptions.Builder(file).build(), ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageSavedCallback {
+            override fun onImageSaved(output: ImageCapture.OutputFileResults) { result.complete(file.exists() && file.length() > 0L) }
+            override fun onError(exception: ImageCaptureException) { result.complete(false) }
+        })
+        return result.await()
+    }
+
+    fun startTimelapse() {
+        if (isRecording || isExporting || timelapseIntervalSec <= 0f) return
+        timelapseFrames.clear()
+        timelapseFrameCount = 0
+        timelapseElapsedMs = 0L
+        isRecording = true
+        isTimelapseRecording = true
+        coroutineScope.launch {
+            val startedAt = SystemClock.elapsedRealtime()
+            val intervalMs = (timelapseIntervalSec * 1000f).toLong().coerceAtLeast(100L)
+            var index = 0
+            val directory = File(context.cacheDir, "izzy_timelapse_frames").apply { if (exists()) listFiles()?.forEach { it.delete() } else mkdirs() }
+            while (isTimelapseRecording) {
+                val frame = File(directory, "frame_" + index.toString().padStart(6, '0') + ".jpg")
+                val captured = runCatching { captureTimelapseFrame(frame) }.getOrDefault(false)
+                if (!captured) { frame.delete(); isTimelapseRecording = false; Toast.makeText(context, "Timelapse frame capture failed", Toast.LENGTH_LONG).show(); break }
+                timelapseFrames.add(frame)
+                index++
+                timelapseFrameCount = index
+                val scheduled = startedAt + index * intervalMs
+                val nextAt = if (SystemClock.elapsedRealtime() > scheduled) SystemClock.elapsedRealtime() + intervalMs else scheduled
+                while (isTimelapseRecording && SystemClock.elapsedRealtime() < nextAt) {
+                    timelapseElapsedMs = SystemClock.elapsedRealtime() - startedAt
+                    delay(minOf(200L, (nextAt - SystemClock.elapsedRealtime()).coerceAtLeast(1L)))
+                }
+            }
+            timelapseElapsedMs = SystemClock.elapsedRealtime() - startedAt
+            isRecording = false
+            isTimelapseRecording = false
+            if (timelapseFrames.isNotEmpty()) {
+                isExporting = true
+                val output = File(context.cacheDir, "izzy_timelapse_" + System.currentTimeMillis() + ".mp4")
+                val done = CompletableDeferred<Pair<Boolean, String?>>()
+                renderTimelapseFrames(context, timelapseFrames.toList(), output) { ok, error -> done.complete(ok to error) }
+                val (rendered, error) = done.await()
+                val saved = rendered && withContext(Dispatchers.IO) { saveTimelapseVideoToGallery(context, output) }
+                output.delete()
+                timelapseFrames.toList().forEach { it.delete() }
+                timelapseFrames.clear()
+                directory.delete()
+                isExporting = false
+                Toast.makeText(context, if (saved) "Timelapse saved • " + index + " frames • 24 FPS" else error ?: "Timelapse save failed", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     LaunchedEffect(isRecording, currentClipSec, recordingMode, isTimelapseRecording, timelapseMode) {
         if (isRecording && !isTimelapseRecording && recordingMode == "VLOG" && timelapseMode == "OFF" && currentClipSec > 0) {
             val totalMs = currentClipSec * 1000L
@@ -1884,3 +1940,40 @@ fun DirectRulerSlider(
         }
     }
 }
+
+@OptIn(UnstableApi::class)
+private fun renderTimelapseFrames(context: Context, frames: List<File>, outputFile: File, onComplete: (Boolean, String?) -> Unit) {
+    try {
+        val items = frames.filter { it.exists() && it.length() > 0L }.map { frame ->
+            val item = MediaItem.Builder().setUri(Uri.fromFile(frame)).setImageDurationMs(42L).build()
+            EditedMediaItem.Builder(item).setDurationUs(41_666L).setFrameRate(24)
+                .setEffects(Effects(emptyList(), listOf(Presentation.createForWidthAndHeight(1080, 1920, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)))).build()
+        }
+        if (items.isEmpty()) { onComplete(false, "No timelapse frames were captured."); return }
+        val composition = Composition.Builder(listOf(EditedMediaItemSequence(items))).build()
+        val transformer = Transformer.Builder(context).addListener(object : Transformer.Listener {
+            override fun onCompleted(composition: Composition, exportResult: ExportResult) { onComplete(true, null) }
+            override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) { onComplete(false, exportException.message) }
+        }).build()
+        transformer.start(composition, outputFile.absolutePath)
+    } catch (error: Exception) { onComplete(false, error.message) }
+}
+
+private fun saveTimelapseVideoToGallery(context: Context, sourceFile: File): Boolean = try {
+    val name = "IZZY_TIMELAPSE_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis()) + ".mp4"
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val values = ContentValues().apply { put(MediaStore.Video.Media.DISPLAY_NAME, name); put(MediaStore.Video.Media.MIME_TYPE, "video/mp4"); put(MediaStore.Video.Media.RELATIVE_PATH, "DCIM/Izzy Cam/Timelapse"); put(MediaStore.Video.Media.IS_PENDING, 1) }
+        val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+        try {
+            context.contentResolver.openOutputStream(uri)?.use { output -> sourceFile.inputStream().use { it.copyTo(output) } } ?: throw IllegalStateException("Output unavailable")
+            context.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+            true
+        } catch (error: Exception) { context.contentResolver.delete(uri, null, null); throw error }
+    } else {
+        val directory = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Izzy Cam/Timelapse").apply { if (!exists()) mkdirs() }
+        val destination = File(directory, name)
+        sourceFile.copyTo(destination, overwrite = true)
+        MediaScannerConnection.scanFile(context, arrayOf(destination.absolutePath), arrayOf("video/mp4"), null)
+        true
+    }
+} catch (_: Exception) { false }
