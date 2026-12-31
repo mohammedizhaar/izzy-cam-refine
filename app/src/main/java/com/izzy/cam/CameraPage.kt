@@ -1616,9 +1616,7 @@ fun VwfndrVueCameraApp() {
                         Image(painter = painterResource(R.drawable.ic_izzycam_mark), contentDescription = "IzzyCam", modifier = Modifier.size(32.dp), contentScale = ContentScale.Fit)
                     }
                 }
-                if (selectedCamera2LensId != null &&
-                    (usingCamera2DiscoveredLens || cameraXDiscoveryFailure || selectedCamera2LensId !in cameraXConfirmedLensIds)
-                ) {
+                if (selectedCamera2LensId != null) {
                     Row(
                         Modifier.align(Alignment.TopCenter).padding(top = 14.dp)
                             .clip(RoundedCornerShape(18.dp))
@@ -1654,7 +1652,7 @@ fun VwfndrVueCameraApp() {
                                 cameraRestartToken++
                             }.padding(horizontal = 3.dp, vertical = 2.dp)
                         )
-                        if (!cameraXDiscoveryFailure && !usingCamera2DiscoveredLens) {
+                        if (!cameraXDiscoveryFailure && !usingCamera2DiscoveredLens && selectedCamera2LensId !in cameraXConfirmedLensIds) {
                             Text(
                                 "WORKS",
                                 color = NeonLime, fontSize = 9.sp, fontWeight = FontWeight.Bold,
