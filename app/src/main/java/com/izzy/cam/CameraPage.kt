@@ -773,6 +773,12 @@ fun VwfndrVueCameraApp() {
         }.getOrDefault(FilmFilter.NATURAL))
     }
     LaunchedEffect(activeFilter) { filmPreferences.edit().putString("active_film_filter", activeFilter.name).apply() }
+    val activeFilmAdjustments = remember(activeFilter) {
+        runCatching {
+            val saved = JSONObject(filmPreferences.getString("film_look_adjustments", "{}") ?: "{}")
+            FilmLookAdjustments.fromJson(saved.optJSONObject(activeFilter.name))
+        }.getOrDefault(FilmLookAdjustments())
+    }
 
     var activeDialTarget by remember { mutableStateOf(DialTarget.EV) }
     var speedNorm by remember { mutableStateOf<Float?>(null) }
@@ -898,6 +904,13 @@ fun VwfndrVueCameraApp() {
             // Preserve source aspect ratio; fit rather than stretch or crop.
             scaleType = PreviewView.ScaleType.FILL_CENTER
         }
+    }
+
+    LaunchedEffect(previewView, activeFilter, activeFilmAdjustments) {
+        applyFilmLookToPreview(previewView, activeFilter, activeFilmAdjustments)
+    }
+    DisposableEffect(previewView) {
+        onDispose { clearFilmLookFromPreview(previewView) }
     }
 
     fun startClipRecording(vc: VideoCapture<Recorder>?) {
