@@ -862,16 +862,6 @@ fun VwfndrVueCameraApp() {
     LaunchedEffect(saveOriginalToo) {
         filmPreferences.edit().putBoolean("save_original_too", saveOriginalToo).apply()
     }
-    LaunchedEffect(showSettingsPage) {
-        if (!showSettingsPage) {
-            saveOriginalToo = filmPreferences.getBoolean("save_original_too", false)
-            val savedFilter = runCatching {
-                FilmFilter.valueOf(filmPreferences.getString("active_film_filter", FilmFilter.NATURAL.name) ?: FilmFilter.NATURAL.name)
-            }.getOrDefault(FilmFilter.NATURAL)
-            activeFilter = savedFilter
-        }
-    }
-
     var activeDialTarget by remember { mutableStateOf(DialTarget.EV) }
     var speedNorm by remember { mutableStateOf<Float?>(null) }
     var evNorm by remember { mutableFloatStateOf(0.5f) }
@@ -883,6 +873,15 @@ fun VwfndrVueCameraApp() {
     var showGallery by remember { mutableStateOf(false) }
     var showMoments by remember { mutableStateOf(false) }
     var showSettingsPage by remember { mutableStateOf(false) }
+    LaunchedEffect(showSettingsPage) {
+        if (!showSettingsPage) {
+            saveOriginalToo = filmPreferences.getBoolean("save_original_too", false)
+            val savedFilter = runCatching {
+                FilmFilter.valueOf(filmPreferences.getString("active_film_filter", FilmFilter.NATURAL.name) ?: FilmFilter.NATURAL.name)
+            }.getOrDefault(FilmFilter.NATURAL)
+            activeFilter = savedFilter
+        }
+    }
     LaunchedEffect(showSettingsPage, camera2DiscoveryEnabled) {
         if (showSettingsPage) {
             cameraXInventory = runCatching {
