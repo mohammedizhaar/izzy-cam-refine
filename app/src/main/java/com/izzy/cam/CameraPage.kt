@@ -856,6 +856,21 @@ fun VwfndrVueCameraApp() {
             FilmLookAdjustments.fromJson(saved.optJSONObject(activeFilter.name))
         }.getOrDefault(FilmLookAdjustments())
     }
+    var saveOriginalToo by remember {
+        mutableStateOf(filmPreferences.getBoolean("save_original_too", false))
+    }
+    LaunchedEffect(saveOriginalToo) {
+        filmPreferences.edit().putBoolean("save_original_too", saveOriginalToo).apply()
+    }
+    LaunchedEffect(showSettingsPage) {
+        if (!showSettingsPage) {
+            saveOriginalToo = filmPreferences.getBoolean("save_original_too", false)
+            val savedFilter = runCatching {
+                FilmFilter.valueOf(filmPreferences.getString("active_film_filter", FilmFilter.NATURAL.name) ?: FilmFilter.NATURAL.name)
+            }.getOrDefault(FilmFilter.NATURAL)
+            activeFilter = savedFilter
+        }
+    }
 
     var activeDialTarget by remember { mutableStateOf(DialTarget.EV) }
     var speedNorm by remember { mutableStateOf<Float?>(null) }
