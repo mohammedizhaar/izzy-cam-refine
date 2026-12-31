@@ -958,7 +958,20 @@ fun VwfndrVueCameraApp() {
     var flashEnabled by remember { mutableStateOf(false) }
 
     val currentLens = lensOptions[lensIdx.coerceIn(0, lensOptions.lastIndex)]
-    val stabilizationCharacteristics = remember(currentLens) { activeLensCharacteristics(context, null, currentLens) }
+    LaunchedEffect(currentLens) {
+        val directCamera2 = currentLens.useDirectIdFilter && currentLens.physicalCameraId == null &&
+            currentLens.zoomRatio <= 1.01f && currentLens.cameraId.isNotBlank()
+        selectedCamera2LensId = currentLens.cameraId.takeIf { directCamera2 }
+        val isAddedCamera2Lens = currentLens.subLabel.startsWith("CAMERA2 • ID")
+        useCamera2DiscoveredLens = isAddedCamera2Lens ||
+            (directCamera2 && camera2FallbackPreferenceKey(currentLens) in camera2PreferredLensKeys)
+        cameraXDiscoveryFailure = false
+    }
+    val usingCamera2DiscoveredLens = selectedCamera2LensId != null && useCamera2DiscoveredLens
+    val stabilizationCharacteristics = remember(currentLens, usingCamera2DiscoveredLens) {
+        if (usingCamera2DiscoveredLens) activeLensCharacteristics(context, null, currentLens)
+        else activeLensCharacteristics(context, null, currentLens)
+    }
     val supportedStabilizationModes = remember(stabilizationCharacteristics) { buildList {
         if (stabilizationCharacteristics?.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)?.contains(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON) == true) add("OIS")
         if (stabilizationCharacteristics?.get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES)?.contains(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON) == true) add("EIS")
@@ -971,19 +984,89 @@ fun VwfndrVueCameraApp() {
     val previewView = remember {
         PreviewView(context).apply {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-            // Preserve source aspect ratio; fit rather than stretch or crop.
             scaleType = PreviewView.ScaleType.FILL_CENTER
         }
     }
-
-    LaunchedEffect(previewView, activeFilter, activeFilmAdjustments) {
-        applyFilmLookToPreview(previewView, activeFilter, activeFilmAdjustments)
+    val camera2TextureView = remember { TextureView(context) }
+    val camera2Controller = remember(usingCamera2DiscoveredLens) {
+        if (!usingCamera2DiscoveredLens) null else Camera2LensCaptureController(
+            context,
+            { message ->
+                if (message.contains("failed", true) || message.contains("unavailable", true) || message.contains("error", true)) {
+                    ContextCompat.getMainExecutor(context).execute {
+                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            { success, message ->
+                ContextCompat.getMainExecutor(context).execute {
+                    isCapturingPhoto = false
+                    Toast.makeText(context, message, if (success) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
+                }
+            },
+            { recording ->
+                ContextCompat.getMainExecutor(context).execute {
+                    isRecording = recording
+                    if (!recording) clipProgress = 0f
+                }
+            },
+            { success, message ->
+                ContextCompat.getMainExecutor(context).execute {
+                    Toast.makeText(context, message, if (success) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
+                }
+            }
+        )
     }
-    DisposableEffect(previewView) {
-        onDispose { clearFilmLookFromPreview(previewView) }
+    LaunchedEffect(stabilizationMode, selectedCamera2LensId, useCamera2DiscoveredLens) {
+        if (usingCamera2DiscoveredLens) camera2Controller?.setStabilizationMode(stabilizationMode)
+    }
+    LaunchedEffect(selectedCamera2LensId, useCamera2DiscoveredLens, speedNorm, isoNorm, evNorm, focusNorm, currentFps, isPhotoMode) {
+        if (usingCamera2DiscoveredLens) {
+            camera2Controller?.setManualControls(
+                shutterNorm = speedNorm,
+                isoNorm = isoNorm,
+                evNorm = evNorm,
+                focusNorm = focusNorm,
+                fps = currentFps,
+                photoMode = isPhotoMode
+            )
+        }
+    }
+    DisposableEffect(camera2Controller) {
+        onDispose { camera2Controller?.release() }
+    }
+    LaunchedEffect(selectedCamera2LensId, useCamera2DiscoveredLens) {
+        val id = selectedCamera2LensId
+        if (id == null || !useCamera2DiscoveredLens) {
+            camera2Controller?.close()
+        } else if (camera2TextureView.isAvailable) {
+            camera2Controller?.open(id, camera2TextureView)
+        }
+    }
+
+    LaunchedEffect(previewView, camera2TextureView, activeFilter, activeFilmAdjustments) {
+        applyFilmLookToPreview(previewView, activeFilter, activeFilmAdjustments)
+        applyFilmLookToPreview(camera2TextureView, activeFilter, activeFilmAdjustments)
+    }
+    DisposableEffect(previewView, camera2TextureView) {
+        onDispose {
+            clearFilmLookFromPreview(previewView)
+            clearFilmLookFromPreview(camera2TextureView)
+        }
     }
 
     fun startClipRecording(vc: VideoCapture<Recorder>?) {
+        if (usingCamera2DiscoveredLens) {
+            val deviceOrientation = when (orientationLock) {
+                "LANDSCAPE" -> 90
+                "PORTRAIT" -> 0
+                else -> physicalOrientationDegrees
+            }
+            clipProgress = 0f
+            camera2Controller?.setVideoGrade(activeFilter, activeFilmAdjustments, saveOriginalToo)
+            camera2Controller?.startVideo(currentFps, is1080p, deviceOrientation, recordingMode == "VLOG")
+            return
+        }
         val capture = vc ?: return
         val fileName = "IZZY_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date())}.mp4"
         val legacyDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), if (recordingMode == "NORMAL") "Izzy Cam/Normal" else "Izzy Cam").apply { if (!exists()) mkdirs() }
@@ -1035,8 +1118,14 @@ fun VwfndrVueCameraApp() {
     }
 
     fun captureStillPhoto() {
-        val capture = imageCapture ?: return
         if (isCapturingPhoto || isRecording) return
+        if (usingCamera2DiscoveredLens) {
+            isCapturingPhoto = true
+            camera2Controller?.setPhotoGrade(activeFilter, activeFilmAdjustments, saveOriginalToo)
+            camera2Controller?.capture()
+            return
+        }
+        val capture = imageCapture ?: return
         isCapturingPhoto = true
         val name = "IZZY_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date())}.jpg"
         val values = ContentValues().apply {
@@ -1105,12 +1194,20 @@ fun VwfndrVueCameraApp() {
     }
 
     fun stopClipRecording() {
-        activeRecording?.stop()
-        activeRecording = null
+        if (usingCamera2DiscoveredLens) {
+            camera2Controller?.stopVideo()
+        } else {
+            activeRecording?.stop()
+            activeRecording = null
+        }
     }
 
     suspend fun captureTimelapseFrame(file: File): Boolean {
         val result = CompletableDeferred<Boolean>()
+        if (usingCamera2DiscoveredLens) {
+            camera2Controller?.captureTimelapseFrame(file) { result.complete(it) }
+            return result.await()
+        }
         val capture = imageCapture ?: return false
         capture.takePicture(ImageCapture.OutputFileOptions.Builder(file).build(), ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(output: ImageCapture.OutputFileResults) { result.complete(file.exists() && file.length() > 0L) }
@@ -1179,10 +1276,17 @@ fun VwfndrVueCameraApp() {
         }
     }
 
-    LaunchedEffect(lensIdx, is1080p, fpsIdx, isPhotoMode, stabilizationMode) {
+    LaunchedEffect(lensIdx, is1080p, fpsIdx, isPhotoMode, stabilizationMode, useCamera2DiscoveredLens, cameraRestartToken) {
         try {
             val provider = ProcessCameraProvider.getInstance(context).get()
             provider.unbindAll()
+            if (usingCamera2DiscoveredLens) {
+                camera = null
+                previewUseCase = null
+                videoCapture = null
+                imageCapture = null
+                return@LaunchedEffect
+            }
 
         val previewRatio = AspectRatio.RATIO_16_9
         val previewBuilder = Preview.Builder()
@@ -1253,6 +1357,12 @@ fun VwfndrVueCameraApp() {
             camera = null
             videoCapture = null
             imageCapture = null
+            if (currentLens.useDirectIdFilter && currentLens.physicalCameraId == null &&
+                currentLens.zoomRatio <= 1.01f && currentLens.cameraId.isNotBlank()) {
+                selectedCamera2LensId = currentLens.cameraId
+                cameraXDiscoveryFailure = true
+                useCamera2DiscoveredLens = false
+            }
             if (resumeAfterLensSwitch) resumeAfterLensSwitch = false
             Toast.makeText(
                 context,
@@ -1262,7 +1372,8 @@ fun VwfndrVueCameraApp() {
         }
     }
 
-    LaunchedEffect(camera, flashEnabled, isPhotoMode) {
+    LaunchedEffect(camera, flashEnabled, isPhotoMode, usingCamera2DiscoveredLens) {
+        if (usingCamera2DiscoveredLens) return@LaunchedEffect
         val cam = camera ?: return@LaunchedEffect
         if (!cam.cameraInfo.hasFlashUnit()) {
             if (flashEnabled) flashEnabled = false
@@ -1277,7 +1388,8 @@ fun VwfndrVueCameraApp() {
         }
     }
 
-    LaunchedEffect(camera, speedNorm, isoNorm, evNorm, focusNorm, fpsIdx, isPhotoMode, stabilizationMode) {
+    LaunchedEffect(camera, speedNorm, isoNorm, evNorm, focusNorm, fpsIdx, isPhotoMode, stabilizationMode, usingCamera2DiscoveredLens) {
+        if (usingCamera2DiscoveredLens) return@LaunchedEffect
         val cam = camera ?: return@LaunchedEffect
         val info = Camera2CameraInfo.from(cam.cameraInfo)
         val control = Camera2CameraControl.from(cam.cameraControl)
