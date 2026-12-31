@@ -892,15 +892,12 @@ fun VwfndrVueCameraApp() {
     fun startClipRecording(vc: VideoCapture<Recorder>?) {
         val capture = vc ?: return
         val fileName = "IZZY_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date())}.mp4"
-        val legacyDir = File(
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
-            "Izzy Cam"
-        ).apply { if (!exists()) mkdirs() }
+        val legacyDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), if (recordingMode == "NORMAL") "Izzy Cam/Normal" else "Izzy Cam").apply { if (!exists()) mkdirs() }
         val pendingRecording = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
                 put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                put(MediaStore.Video.Media.RELATIVE_PATH, "DCIM/Izzy Cam")
+                put(MediaStore.Video.Media.RELATIVE_PATH, if (recordingMode == "NORMAL") "DCIM/Izzy Cam/Normal" else "DCIM/Izzy Cam")
                 put(MediaStore.Video.Media.IS_PENDING, 1)
             }
             val mediaStoreOptions = MediaStoreOutputOptions.Builder(
@@ -1018,8 +1015,8 @@ fun VwfndrVueCameraApp() {
         activeRecording = null
     }
 
-    LaunchedEffect(isRecording, currentClipSec) {
-        if (isRecording && currentClipSec > 0) {
+    LaunchedEffect(isRecording, currentClipSec, recordingMode, isTimelapseRecording, timelapseMode) {
+        if (isRecording && !isTimelapseRecording && recordingMode == "VLOG" && timelapseMode == "OFF" && currentClipSec > 0) {
             val totalMs = currentClipSec * 1000L
             val stepMs = 40L
             var elapsed = 0L
@@ -1515,9 +1512,13 @@ fun VwfndrVueCameraApp() {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     if (isPhotoMode) {
                                         captureStillPhoto()
+                                    } else if (isTimelapseRecording) {
+                                        isTimelapseRecording = false
                                     } else if (isRecording) {
                                         resumeAfterLensSwitch = false
                                         stopClipRecording()
+                                    } else if (timelapseMode != "OFF") {
+                                        startTimelapse()
                                     } else {
                                         startClipRecording(videoCapture)
                                     }
@@ -1611,7 +1612,20 @@ fun VwfndrVueCameraApp() {
                         orientationLock = when (orientationLock) { "AUTO" -> "PORTRAIT"; "PORTRAIT" -> "LANDSCAPE"; else -> "AUTO" }
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     })
-                    repeat(3) { Box(Modifier.weight(1f).fillMaxHeight().background(CellSurface)) }
+                    VwfndrGridCell(Modifier.weight(1f), "STABILIZATION", if (supportedStabilizationModes.isEmpty()) "OFF" else stabilizationMode, stabilizationMode != "OFF", supportedStabilizationModes.isEmpty(), rotateText = isLandscapeShooting, onClick = {
+                        val index = availableStabilizationModes.indexOf(stabilizationMode).coerceAtLeast(0)
+                        stabilizationMode = availableStabilizationModes[(index + 1) % availableStabilizationModes.size]
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    })
+                    VwfndrGridCell(Modifier.weight(1f), "RECORD MODE", recordingMode, recordingMode == "VLOG", false, rotateText = isLandscapeShooting, onClick = {
+                        if (!isRecording) recordingMode = if (recordingMode == "VLOG") "NORMAL" else "VLOG"
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    })
+                    val timelapseValue = when (timelapseMode) { "OFF" -> "OFF"; "1S" -> "1S"; "2S" -> "2S"; else -> String.format(Locale.US, "%.1fS", customTimelapseIntervalSec) }
+                    VwfndrGridCell(Modifier.weight(1f), "TIMELAPSE", timelapseValue, timelapseMode != "OFF", timelapseMode == "OFF", rotateText = isLandscapeShooting, onClick = {
+                        timelapseMode = when (timelapseMode) { "OFF" -> "1S"; "1S" -> "2S"; "2S" -> "CUSTOM"; else -> "OFF" }
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    })
                 }
             }
         }
@@ -1640,6 +1654,8 @@ fun VwfndrVueCameraApp() {
                 onFps = { fpsIdx = fpsOptions.indexOf(it).coerceAtLeast(0) },
                 currentClipSec = currentClipSec,
                 clipDurations = clipDurations,
+                customTimelapseIntervalSec = customTimelapseIntervalSec,
+                onCustomTimelapseInterval = { customTimelapseIntervalSec = it.coerceIn(0.1f, 3600f) },
                 onClipDuration = { clipDurIdx = clipDurations.indexOf(it).coerceAtLeast(0) },
                 onResetExposure = { speedNorm = null; isoNorm = null; focusNorm = null; evNorm = 0.5f },
                 allLenses = allLensOptions,

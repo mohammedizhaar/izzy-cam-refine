@@ -130,6 +130,8 @@ fun CameraSettingsPage(
     currentClipSec: Int,
     clipDurations: List<Int>,
     onClipDuration: (Int) -> Unit,
+    customTimelapseIntervalSec: Float,
+    onCustomTimelapseInterval: (Float) -> Unit,
     onResetExposure: () -> Unit,
     allLenses: List<DetectedLens>,
     hardwareInventory: List<CameraHardwareEntry>,
@@ -154,6 +156,10 @@ fun CameraSettingsPage(
             SettingsChoiceRow("frame rate", "$currentFps FPS", "NEXT AVAILABLE • LOW FPS APPLIED ON EXPORT") { onFps(fpsOptions[(fpsOptions.indexOf(currentFps) + 1) % fpsOptions.size]) }
             Text("The selected FPS is a capture target; CameraX and the selected lens may use the nearest supported range. Below 24 FPS is finalized during export. 48/60/120 FPS require matching camera hardware support.", color = TextDim, fontSize = 10.sp)
             SettingsChoiceRow("default clip length", if (currentClipSec == 0) "FREE" else "${currentClipSec} SEC", "NEXT AVAILABLE") { onClipDuration(clipDurations[(clipDurations.indexOf(currentClipSec) + 1) % clipDurations.size]) }
+            Text("TIMELAPSE", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text("custom frame interval (seconds)", color = TextBright, fontSize = 13.sp)
+            BasicTextField(value = String.format(java.util.Locale.US, "%.1f", customTimelapseIntervalSec), onValueChange = { text -> text.toFloatOrNull()?.takeIf { it > 0f && it.isFinite() }?.let { onCustomTimelapseInterval(it.coerceIn(0.1f, 3600f)) } }, singleLine = true, textStyle = TextStyle(color = TextBright, fontSize = 18.sp, fontWeight = FontWeight.SemiBold), modifier = Modifier.fillMaxWidth().background(CellSurface).padding(14.dp))
+            Text("One still frame is captured at each interval and stitched into a 24 FPS video.", color = TextDim, fontSize = 10.sp)
             Text("CAMERA CONTROLS", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             SettingsChoiceRow("EXPOSURE / ISO / FOCUS", "RESET TO AUTO", "CLEAR MANUAL OVERRIDES", onResetExposure)
             Text("CAMERA API DIAGNOSTICS", color = TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
