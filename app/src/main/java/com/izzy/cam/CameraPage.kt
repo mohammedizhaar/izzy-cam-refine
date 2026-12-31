@@ -1564,14 +1564,84 @@ fun VwfndrVueCameraApp() {
             ) {
                 // Keep the camera preview in its natural device orientation.
                 // Capture use-case target rotations still control saved media orientation.
-                AndroidView(
-                    factory = { previewView },
-                    modifier = Modifier.fillMaxSize()
-                )
+                if (usingCamera2DiscoveredLens) {
+                    AndroidView(
+                        factory = {
+                            camera2TextureView.apply {
+                                surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                                    override fun onSurfaceTextureAvailable(surface: android.graphics.SurfaceTexture, width: Int, height: Int) {
+                                        selectedCamera2LensId?.let { camera2Controller?.open(it, this@apply) }
+                                    }
+                                    override fun onSurfaceTextureSizeChanged(surface: android.graphics.SurfaceTexture, width: Int, height: Int) = Unit
+                                    override fun onSurfaceTextureDestroyed(surface: android.graphics.SurfaceTexture): Boolean = true
+                                    override fun onSurfaceTextureUpdated(surface: android.graphics.SurfaceTexture) = Unit
+                                }
+                                if (isAvailable) selectedCamera2LensId?.let { id -> camera2Controller?.open(id, this) }
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+                }
                 if (activeFilter.overlay != Color.Transparent) Box(Modifier.fillMaxSize().background(activeFilter.overlay))
                 if (!isRecording) {
                     Box(Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 12.dp).size(42.dp).clickable { showMoments = true }, contentAlignment = Alignment.Center) {
-                        Image(painter = painterResource(R.drawable.ic_moments_brand), contentDescription = "Moments", modifier = Modifier.size(30.dp), contentScale = ContentScale.Fit, colorFilter = ColorFilter.tint(NeonLime))
+                        Image(painter = painterResource(R.drawable.ic_moments_brand), contentDescription = "Moments", modifier = Modifier.size(30.dp), contentScale = ContentScale.Fit)
+                    }
+                    Box(Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 12.dp).size(42.dp), contentAlignment = Alignment.Center) {
+                        Image(painter = painterResource(R.drawable.ic_izzycam_mark), contentDescription = "IzzyCam", modifier = Modifier.size(32.dp), contentScale = ContentScale.Fit)
+                    }
+                }
+                if (selectedCamera2LensId != null &&
+                    (usingCamera2DiscoveredLens || cameraXDiscoveryFailure || selectedCamera2LensId !in cameraXConfirmedLensIds)
+                ) {
+                    Row(
+                        Modifier.align(Alignment.TopCenter).padding(top = 14.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color.Black.copy(alpha = 0.78f))
+                            .border(1.dp, NeonLime.copy(alpha = 0.8f), RoundedCornerShape(18.dp))
+                            .padding(horizontal = 9.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Text(
+                            when {
+                                usingCamera2DiscoveredLens -> "CAMERAX → CAMERA2 • SAVED"
+                                cameraXDiscoveryFailure -> "CAMERAX FAILED"
+                                else -> "TEST LENS • PHOTO + VIDEO"
+                            },
+                            color = NeonLime, fontSize = 9.sp, fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            if (usingCamera2DiscoveredLens) "CAMERAX" else if (cameraXDiscoveryFailure) "TRY CAMERA2" else "CAMERA2",
+                            color = TextBright, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable {
+                                val lensKey = camera2FallbackPreferenceKey(currentLens)
+                                if (usingCamera2DiscoveredLens) {
+                                    camera2PreferredLensKeys = camera2PreferredLensKeys - lensKey
+                                    lensPreferences.edit().putStringSet("camera2_preferred_lens_keys", camera2PreferredLensKeys).apply()
+                                    useCamera2DiscoveredLens = false
+                                    cameraXDiscoveryFailure = false
+                                } else {
+                                    camera2PreferredLensKeys = camera2PreferredLensKeys + lensKey
+                                    lensPreferences.edit().putStringSet("camera2_preferred_lens_keys", camera2PreferredLensKeys).apply()
+                                    useCamera2DiscoveredLens = true
+                                }
+                                cameraRestartToken++
+                            }.padding(horizontal = 3.dp, vertical = 2.dp)
+                        )
+                        if (!cameraXDiscoveryFailure && !usingCamera2DiscoveredLens) {
+                            Text(
+                                "WORKS",
+                                color = NeonLime, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable {
+                                    val id = selectedCamera2LensId ?: return@clickable
+                                    cameraXConfirmedLensIds = cameraXConfirmedLensIds + id
+                                    lensPreferences.edit().putStringSet("camera_x_confirmed_lens_ids", cameraXConfirmedLensIds).apply()
+                                }.padding(horizontal = 3.dp, vertical = 2.dp)
+                            )
+                        }
                     }
                 }
             }
