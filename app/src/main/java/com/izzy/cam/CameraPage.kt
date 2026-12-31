@@ -550,8 +550,14 @@ private fun readLensMetadata(
 private fun focalLabel(mm: Float): String =
     if (mm > 0f) "${mm.roundToInt()}MM" else "LENS"
 
-internal fun lensPreferenceKey(lens: DetectedLens): String =
-    "${lens.cameraId}|${lens.physicalCameraId.orEmpty()}|${lens.isFront}"
+internal fun lensPreferenceKey(lens: DetectedLens): String {
+    // Digital crop entries share a physical camera ID with their optical parent,
+    // but must have independent visibility and selector entries.
+    val digitalIdentity = if (lens.subLabel.contains("DIGITAL", ignoreCase = true) || lens.zoomRatio > 1.01f) {
+        "|DIGITAL|${lens.subLabel}|${lens.zoomRatio}"
+    } else ""
+    return "${lens.cameraId}|${lens.physicalCameraId.orEmpty()}|${lens.isFront}$digitalIdentity"
+}
 
 internal fun camera2FallbackPreferenceKey(lens: DetectedLens): String =
     "${lens.cameraId}|${lens.physicalCameraId.orEmpty()}|${lens.subLabel}"
@@ -1637,11 +1643,8 @@ fun VwfndrVueCameraApp() {
                     Box(Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 12.dp).size(42.dp).clickable { showMoments = true }, contentAlignment = Alignment.Center) {
                         Image(painter = painterResource(R.drawable.ic_moments_brand), contentDescription = "Moments", modifier = Modifier.size(30.dp), contentScale = ContentScale.Fit)
                     }
-                    Box(Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 12.dp).size(42.dp), contentAlignment = Alignment.Center) {
-                        Image(painter = painterResource(R.drawable.ic_izzycam_mark), contentDescription = "IzzyCam", modifier = Modifier.size(32.dp), contentScale = ContentScale.Fit)
-                    }
                 }
-                if (selectedCamera2LensId != null) {
+                if (cameraXDiscoveryFailure && selectedCamera2LensId != null && !usingCamera2DiscoveredLens) {
                     Row(
                         Modifier.align(Alignment.TopCenter).padding(top = 14.dp)
                             .clip(RoundedCornerShape(18.dp))
@@ -1652,42 +1655,20 @@ fun VwfndrVueCameraApp() {
                         horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         Text(
-                            when {
-                                usingCamera2DiscoveredLens -> "CAMERAX → CAMERA2 • SAVED"
-                                cameraXDiscoveryFailure -> "CAMERAX FAILED"
-                                else -> "TEST LENS • PHOTO + VIDEO"
-                            },
+                            "CAMERAX FAILED",
                             color = NeonLime, fontSize = 9.sp, fontWeight = FontWeight.Bold
                         )
                         Text(
-                            if (usingCamera2DiscoveredLens) "CAMERAX" else if (cameraXDiscoveryFailure) "TRY CAMERA2" else "CAMERA2",
+                            "USE CAMERA2",
                             color = TextBright, fontSize = 9.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.clickable {
                                 val lensKey = camera2FallbackPreferenceKey(currentLens)
-                                if (usingCamera2DiscoveredLens) {
-                                    camera2PreferredLensKeys = camera2PreferredLensKeys - lensKey
-                                    lensPreferences.edit().putStringSet("camera2_preferred_lens_keys", camera2PreferredLensKeys).apply()
-                                    useCamera2DiscoveredLens = false
-                                    cameraXDiscoveryFailure = false
-                                } else {
-                                    camera2PreferredLensKeys = camera2PreferredLensKeys + lensKey
-                                    lensPreferences.edit().putStringSet("camera2_preferred_lens_keys", camera2PreferredLensKeys).apply()
-                                    useCamera2DiscoveredLens = true
-                                }
+                                camera2PreferredLensKeys = camera2PreferredLensKeys + lensKey
+                                lensPreferences.edit().putStringSet("camera2_preferred_lens_keys", camera2PreferredLensKeys).apply()
+                                useCamera2DiscoveredLens = true
                                 cameraRestartToken++
                             }.padding(horizontal = 3.dp, vertical = 2.dp)
                         )
-                        if (!cameraXDiscoveryFailure && !usingCamera2DiscoveredLens && selectedCamera2LensId !in cameraXConfirmedLensIds) {
-                            Text(
-                                "WORKS",
-                                color = NeonLime, fontSize = 9.sp, fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clickable {
-                                    val id = selectedCamera2LensId ?: return@clickable
-                                    cameraXConfirmedLensIds = cameraXConfirmedLensIds + id
-                                    lensPreferences.edit().putStringSet("camera_x_confirmed_lens_ids", cameraXConfirmedLensIds).apply()
-                                }.padding(horizontal = 3.dp, vertical = 2.dp)
-                            )
-                        }
                     }
                 }
             }
