@@ -1596,6 +1596,8 @@ fun VwfndrVueCameraApp() {
 
         if (showSettingsPage) {
             IzzySettingsPage(
+                accentColorIndex = accentColorIndex,
+                onAccentColor = { accentColorIndex = it; NeonLime = AccentPalette[it] },
                 onClose = { showSettingsPage = false; isSettingsExpanded = true },
                 cameraSettingsContent = {
                     CameraSettingsPage(
@@ -1607,8 +1609,6 @@ fun VwfndrVueCameraApp() {
                 currentClipSec = currentClipSec,
                 clipDurations = clipDurations,
                 onClipDuration = { clipDurIdx = clipDurations.indexOf(it).coerceAtLeast(0) },
-                accentColorIndex = accentColorIndex,
-                onAccentColor = { accentColorIndex = it; NeonLime = AccentPalette[it] },
                 onResetExposure = { speedNorm = null; isoNorm = null; focusNorm = null; evNorm = 0.5f },
                 allLenses = allLensOptions,
                 hardwareInventory = allCameraHardware,
