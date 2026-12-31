@@ -19,6 +19,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.OrientationEventListener
 import android.view.Surface
+import android.view.TextureView
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Range
@@ -552,6 +553,33 @@ private fun focalLabel(mm: Float): String =
 internal fun lensPreferenceKey(lens: DetectedLens): String =
     "${lens.cameraId}|${lens.physicalCameraId.orEmpty()}|${lens.isFront}"
 
+internal fun camera2FallbackPreferenceKey(lens: DetectedLens): String =
+    "${lens.cameraId}|${lens.physicalCameraId.orEmpty()}|${lens.subLabel}"
+
+internal fun camera2LensDisplayLabel(entry: Camera2DiscoveryEntry): String {
+    val focal = entry.focalLengthsMm.firstOrNull() ?: 0f
+    val diagonal = if ((entry.sensorWidthMm ?: 0f) > 0f && (entry.sensorHeightMm ?: 0f) > 0f)
+        kotlin.math.hypot(entry.sensorWidthMm!!.toDouble(), entry.sensorHeightMm!!.toDouble()).toFloat() else 0f
+    val equivalent = if (focal > 0f && diagonal > 0f) focal * (43.27f / diagonal) else 0f
+    return when {
+        entry.capabilities.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_DEPTH_OUTPUT) -> "DEPTH"
+        equivalent in 1f..24f -> "UW"
+        equivalent in 24.1f..49.9f && (entry.minimumFocusDistance ?: 0f) >= 5f -> "MACRO"
+        equivalent >= 50f -> "TELE"
+        focal > 0f -> "${focal}MM"
+        else -> "CAM"
+    }
+}
+
+private fun isAdvancedCamera2Lens(entry: Camera2DiscoveryEntry): Boolean {
+    val depth = entry.capabilities.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_DEPTH_OUTPUT)
+    val focal = entry.focalLengthsMm.firstOrNull() ?: 0f
+    val diagonal = if ((entry.sensorWidthMm ?: 0f) > 0f && (entry.sensorHeightMm ?: 0f) > 0f)
+        kotlin.math.hypot(entry.sensorWidthMm!!.toDouble(), entry.sensorHeightMm!!.toDouble()).toFloat() else 0f
+    val equivalent = if (focal > 0f && diagonal > 0f) focal * (43.27f / diagonal) else 0f
+    return depth || ((entry.minimumFocusDistance ?: 0f) >= 5f && equivalent in 24.1f..49.9f)
+}
+
 fun probeAllPhysicalLenses(context: Context): List<DetectedLens> {
     val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
     val cameraIds = try {
@@ -761,8 +789,48 @@ fun VwfndrVueCameraApp() {
             buildMap { json.keys().forEach { key -> put(key, json.optString(key)) } }
         }.getOrDefault(emptyMap()))
     }
-    val lensOptions = allLensOptions.filter { !it.isMacro && lensPreferenceKey(it) !in disabledLensKeys }
-        .ifEmpty { allLensOptions.filter { !it.isMacro }.take(1).ifEmpty { allLensOptions.take(1) } }
+    var camera2DiscoveryEnabled by remember {
+        mutableStateOf(lensPreferences.getBoolean("camera2_lens_discovery_enabled", false))
+    }
+    var enabledCamera2Ids by remember {
+        mutableStateOf(lensPreferences.getStringSet("enabled_camera2_lens_ids", emptySet())?.toSet() ?: emptySet())
+    }
+    var disabledCamera2Ids by remember {
+        mutableStateOf(lensPreferences.getStringSet("disabled_camera2_ids", emptySet())?.toSet() ?: emptySet())
+    }
+    var camera2PreferredLensKeys by remember {
+        mutableStateOf(lensPreferences.getStringSet("camera2_preferred_lens_keys", emptySet())?.toSet() ?: emptySet())
+    }
+    var cameraXConfirmedLensIds by remember {
+        mutableStateOf(lensPreferences.getStringSet("camera_x_confirmed_lens_ids", emptySet())?.toSet() ?: emptySet())
+    }
+    var selectedCamera2LensId by remember { mutableStateOf<String?>(null) }
+    var useCamera2DiscoveredLens by remember { mutableStateOf(false) }
+    var cameraXDiscoveryFailure by remember { mutableStateOf(false) }
+    var cameraRestartToken by remember { mutableIntStateOf(0) }
+
+    val camera2LensControlEntries = camera2DiscoveryReport.entries.filter {
+        camera2DiscoveryEnabled && it.metadataAvailable && it.parentLogicalId == null &&
+            it.facing == CameraCharacteristics.LENS_FACING_BACK && it.cameraId !in disabledCamera2Ids &&
+            !isAdvancedCamera2Lens(it) && allLensOptions.none { lens -> lens.cameraId == it.cameraId }
+    }.distinctBy { it.cameraId }.sortedBy { it.cameraId.toIntOrNull() ?: Int.MAX_VALUE }
+    val cameraXLensOptions = allLensOptions.filter {
+        !it.isMacro && lensPreferenceKey(it) !in disabledLensKeys
+    }
+    val camera2EnabledLensOptions = camera2LensControlEntries.filter { it.cameraId in enabledCamera2Ids }.map { entry ->
+        DetectedLens(
+            cameraId = entry.cameraId,
+            mmLabel = camera2LensDisplayLabel(entry),
+            subLabel = "CAMERA2 • ID ${entry.cameraId}",
+            isFront = false,
+            isMacro = false,
+            useDirectIdFilter = true,
+            opticalFocalLengthMm = entry.focalLengthsMm.firstOrNull() ?: 0f
+        )
+    }
+    val lensOptions = (cameraXLensOptions + camera2EnabledLensOptions)
+        .distinctBy { lensPreferenceKey(it) }
+        .ifEmpty { listOf(DetectedLens("", "AUTO", "BACK", false, false, useDirectIdFilter = false)) }
     val normalLensOptions = lensOptions
     var lensIdx by remember { mutableIntStateOf(0) }
 
@@ -791,7 +859,7 @@ fun VwfndrVueCameraApp() {
     var showGallery by remember { mutableStateOf(false) }
     var showMoments by remember { mutableStateOf(false) }
     var showSettingsPage by remember { mutableStateOf(false) }
-    LaunchedEffect(showSettingsPage) {
+    LaunchedEffect(showSettingsPage, camera2DiscoveryEnabled) {
         if (showSettingsPage) {
             cameraXInventory = runCatching {
                 val provider = ProcessCameraProvider.getInstance(context).get()
@@ -801,8 +869,10 @@ fun VwfndrVueCameraApp() {
                     cameraXPhysicalInventory = probeCameraXPhysicalInventory(provider)
                 }
             }.getOrElse { emptyList() }
-            camera2DiscoveryReport = runCatching { withContext(Dispatchers.IO) { Camera2LensDiscoverer.discover(context) } }
-                .getOrElse { Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList()) }
+            if (camera2DiscoveryEnabled) {
+                camera2DiscoveryReport = runCatching { withContext(Dispatchers.IO) { Camera2LensDiscoverer.discover(context) } }
+                    .getOrElse { Camera2DiscoveryReport(emptyList(), emptyList(), emptyList(), emptyList()) }
+            }
         }
     }
     var isPhotoMode by remember { mutableStateOf(false) }
