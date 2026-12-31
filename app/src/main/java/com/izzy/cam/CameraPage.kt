@@ -995,6 +995,32 @@ fun VwfndrVueCameraApp() {
     }
     var activeRecording by remember { mutableStateOf<Recording?>(null) }
     var isRecording by remember { mutableStateOf(false) }
+    var recordingGradeStartedAtMs by remember { mutableLongStateOf(0L) }
+    val recordingGradeTimeline = remember { mutableListOf<VideoGradeSegment>() }
+    fun beginRecordingGradeTimeline() {
+        recordingGradeStartedAtMs = SystemClock.elapsedRealtime()
+        recordingGradeTimeline.clear()
+        recordingGradeTimeline.add(VideoGradeSegment(0L, Long.MAX_VALUE, activeFilter, activeFilmAdjustments))
+    }
+    fun updateRecordingGradeTimeline(filter: FilmFilter, settings: FilmLookAdjustments) {
+        if (!isRecording || recordingGradeStartedAtMs == 0L) return
+        val elapsed = (SystemClock.elapsedRealtime() - recordingGradeStartedAtMs).coerceAtLeast(0L)
+        val last = recordingGradeTimeline.lastOrNull() ?: return
+        if (last.filter == filter && last.settings == settings) return
+        recordingGradeTimeline[recordingGradeTimeline.lastIndex] = last.copy(endMs = elapsed.coerceAtLeast(last.startMs + 1L))
+        recordingGradeTimeline.add(VideoGradeSegment(elapsed, Long.MAX_VALUE, filter, settings))
+    }
+    fun finishRecordingGradeTimeline(): List<VideoGradeSegment> {
+        if (recordingGradeStartedAtMs == 0L) return emptyList()
+        val elapsed = (SystemClock.elapsedRealtime() - recordingGradeStartedAtMs).coerceAtLeast(1L)
+        val result = recordingGradeTimeline.toList().mapIndexed { index, segment ->
+            if (index == recordingGradeTimeline.lastIndex) segment.copy(endMs = elapsed.coerceAtLeast(segment.startMs + 1L))
+            else segment.copy(endMs = segment.endMs.coerceAtMost(elapsed).coerceAtLeast(segment.startMs + 1L))
+        }.filter { it.endMs > it.startMs }
+        recordingGradeStartedAtMs = 0L
+        recordingGradeTimeline.clear()
+        return result
+    }
     var isTimelapseRecording by remember { mutableStateOf(false) }
     var timelapseElapsedMs by remember { mutableLongStateOf(0L) }
     var timelapseFrameCount by remember { mutableIntStateOf(0) }
@@ -1070,6 +1096,11 @@ fun VwfndrVueCameraApp() {
     LaunchedEffect(stabilizationMode, selectedCamera2LensId, useCamera2DiscoveredLens) {
         if (usingCamera2DiscoveredLens) camera2Controller?.setStabilizationMode(stabilizationMode)
     }
+    LaunchedEffect(activeFilter, activeFilmAdjustments, saveOriginalToo, isRecording) {
+        if (isRecording && usingCamera2DiscoveredLens) {
+            camera2Controller?.setVideoGrade(activeFilter, activeFilmAdjustments, saveOriginalToo)
+        }
+    }
     LaunchedEffect(selectedCamera2LensId, useCamera2DiscoveredLens, speedNorm, isoNorm, evNorm, focusNorm, currentFps, isPhotoMode) {
         if (usingCamera2DiscoveredLens) {
             camera2Controller?.setManualControls(
@@ -1094,9 +1125,12 @@ fun VwfndrVueCameraApp() {
         }
     }
 
-    LaunchedEffect(previewView, camera2TextureView, activeFilter, activeFilmAdjustments) {
+    LaunchedEffect(previewView, camera2TextureView, activeFilter, activeFilmAdjustments, isRecording) {
         applyFilmLookToPreview(previewView, activeFilter, activeFilmAdjustments)
         applyFilmLookToPreview(camera2TextureView, activeFilter, activeFilmAdjustments)
+        if (isRecording && !usingCamera2DiscoveredLens && !isTimelapseRecording) {
+            updateRecordingGradeTimeline(activeFilter, activeFilmAdjustments)
+        }
     }
     DisposableEffect(previewView, camera2TextureView) {
         onDispose {
@@ -1137,31 +1171,37 @@ fun VwfndrVueCameraApp() {
             capture.output.prepareRecording(context, fileOptions)
         }
 
+        beginRecordingGradeTimeline()
         isRecording = true
         clipProgress = 0f
         activeRecording = pendingRecording
             .withAudioEnabled()
             .start(ContextCompat.getMainExecutor(context)) { event ->
                 if (event is VideoRecordEvent.Finalize) {
+                    val completedGradeTimeline = finishRecordingGradeTimeline()
                     isRecording = false
                     clipProgress = 0f
                     if (!event.hasError()) {
                         val savedUri = event.outputResults.outputUri
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && savedUri != Uri.EMPTY) {
-                            val ready = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
-                            context.contentResolver.update(savedUri, ready, null, null)
-                        } else if (savedUri != Uri.EMPTY) {
-                            MediaScannerConnection.scanFile(
-                                context, arrayOf(savedUri.path ?: ""), arrayOf("video/mp4"), null
-                            )
+                        if (savedUri != Uri.EMPTY) {
+                            processRecordedVideoUri(context, savedUri, completedGradeTimeline, saveOriginalToo) { graded, message ->
+                                if (!graded) Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                                if (savedUri.scheme == "file") {
+                                    savedUri.path?.takeIf { it.isNotBlank() }?.let { path ->
+                                        MediaScannerConnection.scanFile(context, arrayOf(path), arrayOf("video/mp4"), null)
+                                    }
+                                }
+                                if (resumeAfterLensSwitch) {
+                                    resumeAfterLensSwitch = false
+                                    startClipRecording(videoCapture)
+                                }
+                            }
+                        } else if (resumeAfterLensSwitch) {
+                            resumeAfterLensSwitch = false
+                            startClipRecording(videoCapture)
                         }
-                        Toast.makeText(context, "Clip saved to DCIM/Izzy Cam", Toast.LENGTH_SHORT).show()
                     } else {
                         Toast.makeText(context, "Video recording failed", Toast.LENGTH_LONG).show()
-                    }
-                    if (resumeAfterLensSwitch) {
-                        resumeAfterLensSwitch = false
-                        startClipRecording(videoCapture)
                     }
                 }
             }
