@@ -299,15 +299,17 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     }
     val todayClips = loadedTodayClips ?: emptyList()
     val clips = remember { mutableStateListOf<MomentClip>() }
-    LaunchedEffect(todayClips) {
+    val addedClips = remember { mutableStateListOf<GalleryMedia>() }
+    LaunchedEffect(todayClips, addedClips.size) {
         val previous = clips.associateBy { it.media.uri.toString() }
-        val refreshed = todayClips.map { media ->
+        val refreshed = (todayClips + addedClips).distinctBy { it.uri.toString() }.map { media ->
             previous[media.uri.toString()]?.copy(media = media) ?: MomentClip(media)
         }
         clips.clear()
         clips.addAll(refreshed)
     }
     var selectedClipIndex by remember { mutableIntStateOf(-1) }
+    var activeMomentTool by remember { mutableStateOf("CLIPS") }
     var editingTrimStartMs by remember { mutableFloatStateOf(0f) }
     var editingTrimEndMs by remember { mutableFloatStateOf(1f) }
     val momentsPreferences = remember(context) { context.getSharedPreferences("izzy_moments_cache", Context.MODE_PRIVATE) }
@@ -368,6 +370,26 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     val selectedClip = clips.getOrNull(selectedClipIndex)
     val todayLabel = SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(System.currentTimeMillis()).lowercase()
     val scope = rememberCoroutineScope()
+    val addClipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            scope.launch {
+                val media = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val retriever = MediaMetadataRetriever()
+                        try {
+                            retriever.setDataSource(context, uri)
+                            val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                            val mime = context.contentResolver.getType(uri) ?: "video/mp4"
+                            GalleryMedia(uri, mime, "Added clip", System.currentTimeMillis() / 1000L, duration)
+                        } finally { retriever.release() }
+                    }.getOrNull()
+                }
+                if (media != null && media.durationMs > 0L) addedClips.add(media)
+                else Toast.makeText(context, "Couldn't add this video", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     Box(
         Modifier.fillMaxSize().background(BgBlack)
@@ -444,6 +466,39 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 ) {
                     Text(if (isExporting) "EXPORTING…" else "EXPORT  ↗", color = if (previewFile != null && !isBuilding) Color.Black else TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
+            }
+
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf("CLIPS", "TRIM", "TRANSITION", "FILTER", "CROP", "TEXT").forEach { tool ->
+                    Text(
+                        tool,
+                        color = if (activeMomentTool == tool) NeonLime else TextDim,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable {
+                            activeMomentTool = tool
+                            if (tool == "TRIM" && clips.isNotEmpty()) {
+                                selectedClipIndex = selectedClipIndex.coerceIn(0, clips.lastIndex)
+                                val clip = clips[selectedClipIndex]
+                                editingTrimStartMs = clip.trimStartMs.toFloat()
+                                editingTrimEndMs = clip.trimEndMs.toFloat()
+                            }
+                        }.padding(horizontal = 3.dp, vertical = 9.dp)
+                    )
+                }
+                Text(
+                    "+",
+                    color = BgBlack,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.size(30.dp).clip(CircleShape).background(NeonLime)
+                        .clickable { addClipPicker.launch(arrayOf("video/*")) },
+                    textAlign = TextAlign.Center
+                )
             }
 
             Row(
