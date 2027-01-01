@@ -17,9 +17,11 @@
     <application
         android:allowBackup="true"
         android:label="Izzy Cam"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:requestLegacyExternalStorage="true"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/Theme.IzzyCam">
         <activity
             android:name=".MainActivity"
             android:exported="true"
