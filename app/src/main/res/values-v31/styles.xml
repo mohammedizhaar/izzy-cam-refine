@@ -4,6 +4,5 @@
         <item name="android:windowSplashScreenBackground">#F5F5F5</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_logo</item>
         <item name="android:windowSplashScreenIconBackgroundColor">#F5F5F5</item>
-        <item name="android:postSplashScreenTheme">@style/Theme.IzzyCam</item>
     </style>
 </resources>
