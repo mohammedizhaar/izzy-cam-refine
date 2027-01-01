@@ -160,18 +160,31 @@ private fun MomentsVideoPlayer(context: Context, item: GalleryMedia, trimStartMs
     DisposableEffect(player) {
         onDispose { player.release() }
     }
-    AndroidView(
-        factory = {
-            PlayerView(it).apply {
-                useController = false
-                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                this.player = player
-                setShutterBackgroundColor(android.graphics.Color.BLACK)
-            }
-        },
-        update = { it.player = player },
-        modifier = Modifier.fillMaxSize().graphicsLayer { rotationZ = if (landscape) 90f else 0f }
-    )
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
+        val playerModifier = if (landscape) {
+            Modifier
+                .width(maxWidth * 9f / 16f)
+                .height(maxWidth)
+                .graphicsLayer { rotationZ = 90f }
+        } else {
+            Modifier.fillMaxSize()
+        }
+        AndroidView(
+            factory = {
+                PlayerView(it).apply {
+                    useController = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    this.player = player
+                    setShutterBackgroundColor(android.graphics.Color.BLACK)
+                }
+            },
+            update = { it.player = player },
+            modifier = playerModifier
+        )
+    }
 }
 
 @Composable
@@ -522,6 +535,16 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                         Text("MEMORIES OF YOUR LIFE", color = NeonLime.copy(alpha = .72f), fontSize = 6.sp, fontWeight = FontWeight.Bold)
                     }
                 }
+                Text(
+                    "CAMERA  ✕",
+                    color = NeonLime,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.TopEnd).zIndex(2f)
+                        .padding(end = 14.dp, top = 58.dp)
+                        .clickable(enabled = !isExporting) { onClose() }
+                        .padding(8.dp)
+                )
                 when {
                     previewClip != null -> {
                         MomentsVideoPlayer(context, previewClip.media, previewClip.trimStartMs, previewClip.trimEndMs, landscapePreview)
