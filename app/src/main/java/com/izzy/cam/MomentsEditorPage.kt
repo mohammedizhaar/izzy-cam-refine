@@ -802,7 +802,8 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                     }
                 }
             } else {
-                Column(Modifier.fillMaxWidth().background(Color(0xFF151518)).padding(horizontal = 12.dp, vertical = 9.dp),
+                Column(Modifier.fillMaxWidth().height(165.dp).background(Color(0xFF151518))
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween) {
