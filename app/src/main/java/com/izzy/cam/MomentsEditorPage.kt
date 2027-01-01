@@ -608,7 +608,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
         Column(Modifier.fillMaxSize()) {
             // Full-bleed preview: no title bar, side inset, or rounded frame.
             Box(
-                Modifier.fillMaxWidth().weight(if (activeMomentTool == "CLIPS") 1f else 0.65f).background(Color(0xFF09090A)),
+                Modifier.fillMaxWidth().weight(1f).background(Color(0xFF09090A)),
                 contentAlignment = Alignment.Center
             ) {
                 Row(
@@ -802,8 +802,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                     }
                 }
             } else {
-                Column(Modifier.weight(if (activeMomentTool == "TRIM") 0.9f else 0.65f).fillMaxWidth()
-                    .background(Color(0xFF151518)).padding(horizontal = 12.dp, vertical = 9.dp),
+                Column(Modifier.fillMaxWidth().background(Color(0xFF151518)).padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween) {
