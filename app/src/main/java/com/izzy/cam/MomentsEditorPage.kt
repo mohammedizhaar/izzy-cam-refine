@@ -408,11 +408,14 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
         clips.addAll(refreshed)
     }
     var selectedClipIndex by remember { mutableIntStateOf(-1) }
+    var highlightedClipIndex by remember { mutableIntStateOf(-1) }
     var activeMomentTool by remember { mutableStateOf("CLIPS") }
     var landscapePreview by remember { mutableStateOf(false) }
     var trimDragHandle by remember { mutableIntStateOf(0) }
     var editingTrimStartMs by remember { mutableFloatStateOf(0f) }
     var editingTrimEndMs by remember { mutableFloatStateOf(1f) }
+    val latestEditingTrimStartMs = rememberUpdatedState(editingTrimStartMs)
+    val latestEditingTrimEndMs = rememberUpdatedState(editingTrimEndMs)
     val momentsPreferences = remember(context) { context.getSharedPreferences("izzy_moments_cache", Context.MODE_PRIVATE) }
     val cachedPreview = remember(context) { File(context.cacheDir, "izzy_moments_today.mp4") }
     var previewFile by remember { mutableStateOf(cachedPreview.takeIf { it.exists() && it.length() > 0L }) }
@@ -645,13 +648,23 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                             value = withContext(Dispatchers.IO) { loadGalleryThumbnail(context, clip.media) }
                         }
                         Column(Modifier.width(78.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Box(Modifier.fillMaxWidth().height(138.dp).clip(RoundedCornerShape(7.dp)).background(CellSurface)) {
+                            Box(Modifier.fillMaxWidth().height(138.dp).clip(RoundedCornerShape(7.dp))
+                                .border(if (highlightedClipIndex == index) 2.dp else 1.dp,
+                                    if (highlightedClipIndex == index) NeonLime else GridLine, RoundedCornerShape(7.dp))
+                                .background(CellSurface)
+                                .clickable {
+                                    highlightedClipIndex = index
+                                    selectedClipIndex = index
+                                    editingTrimStartMs = clip.trimStartMs.toFloat()
+                                    editingTrimEndMs = clip.trimEndMs.toFloat()
+                                }) {
                                 if (thumb != null) {
                                     Image(thumb!!.asImageBitmap(), contentDescription = clip.media.displayName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                                 }
                                 Text("TRIM", color = TextBright, fontSize = 8.sp, fontWeight = FontWeight.Bold,
                                     modifier = Modifier.align(Alignment.BottomStart).padding(5.dp).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
                                         .clickable {
+                                        highlightedClipIndex = index
                                         selectedClipIndex = index
                                         editingTrimStartMs = clip.trimStartMs.toFloat()
                                         editingTrimEndMs = clip.trimEndMs.toFloat()
@@ -660,6 +673,8 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                                     modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).background(Color.Black.copy(alpha = 0.75f), CircleShape)
                                         .clickable {
                                             clips.removeAt(index)
+                                            if (highlightedClipIndex == index) highlightedClipIndex = -1
+                                            else if (highlightedClipIndex > index) highlightedClipIndex -= 1
                                             selectedClipIndex = -1
                                         }.padding(horizontal = 6.dp, vertical = 2.dp))
                             }
@@ -695,18 +710,18 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 // Selected clip playback is in the main preview, using the active trim range.
                 Box(
                     Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(6.dp)).background(CellSurface)
-                        .pointerInput(clip.media.uri, editingTrimStartMs, editingTrimEndMs) {
+                        .pointerInput(clip.media.uri, clip.media.durationMs) {
                             detectDragGestures(
                                 onDragStart = { point ->
-                                    val sx = editingTrimStartMs / clip.media.durationMs.coerceAtLeast(1L).toFloat() * size.width
-                                    val ex = editingTrimEndMs / clip.media.durationMs.coerceAtLeast(1L).toFloat() * size.width
+                                    val sx = latestEditingTrimStartMs.value / clip.media.durationMs.coerceAtLeast(1L).toFloat() * size.width
+                                    val ex = latestEditingTrimEndMs.value / clip.media.durationMs.coerceAtLeast(1L).toFloat() * size.width
                                     trimDragHandle = if (kotlin.math.abs(point.x - sx) <= kotlin.math.abs(point.x - ex)) 1 else 2
                                 },
                                 onDrag = { change, _ ->
                                     val fraction = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
                                     val value = fraction * clip.media.durationMs
-                                    if (trimDragHandle == 1) editingTrimStartMs = value.coerceIn(0f, editingTrimEndMs - 500f)
-                                    else editingTrimEndMs = value.coerceIn(editingTrimStartMs + 500f, clip.media.durationMs.toFloat())
+                                    if (trimDragHandle == 1) editingTrimStartMs = value.coerceIn(0f, latestEditingTrimEndMs.value - 500f)
+                                    else editingTrimEndMs = value.coerceIn(latestEditingTrimStartMs.value + 500f, clip.media.durationMs.toFloat())
                                     change.consume()
                                 }
                             )
