@@ -237,8 +237,8 @@ private fun MomentToolIcon(tool: String, active: Boolean, onClick: () -> Unit) {
             val h = size.height
             when (tool) {
                 "TRIM" -> {
-                    drawCircle(iconColor, w * .13f, Offset(w * .22f, h * .76f), style)
-                    drawCircle(iconColor, w * .13f, Offset(w * .78f, h * .76f), style)
+                    drawCircle(iconColor, w * .13f, Offset(w * .22f, h * .76f), style = style)
+                    drawCircle(iconColor, w * .13f, Offset(w * .78f, h * .76f), style = style)
                     drawLine(iconColor, Offset(w * .30f, h * .66f), Offset(w * .76f, h * .16f), stroke)
                     drawLine(iconColor, Offset(w * .70f, h * .66f), Offset(w * .24f, h * .16f), stroke)
                 }
@@ -254,14 +254,14 @@ private fun MomentToolIcon(tool: String, active: Boolean, onClick: () -> Unit) {
                 }
                 "ROTATE" -> {
                     drawArc(iconColor, 205f, 285f, false, Offset(w*.12f,h*.12f),
-                        androidx.compose.ui.geometry.Size(w*.76f,h*.76f), style)
+                        androidx.compose.ui.geometry.Size(w*.76f,h*.76f), style = style)
                     drawLine(iconColor, Offset(w*.72f,h*.10f), Offset(w*.91f,h*.12f), stroke)
                     drawLine(iconColor, Offset(w*.91f,h*.12f), Offset(w*.86f,h*.31f), stroke)
                 }
                 "FILTER" -> {
-                    drawCircle(iconColor, w*.24f, Offset(w*.38f,h*.38f), style)
-                    drawCircle(iconColor, w*.24f, Offset(w*.62f,h*.38f), style)
-                    drawCircle(iconColor, w*.24f, Offset(w*.50f,h*.65f), style)
+                    drawCircle(iconColor, w*.24f, Offset(w*.38f,h*.38f), style = style)
+                    drawCircle(iconColor, w*.24f, Offset(w*.62f,h*.38f), style = style)
+                    drawCircle(iconColor, w*.24f, Offset(w*.50f,h*.65f), style = style)
                 }
                 "TEXT" -> {
                     drawLine(iconColor, Offset(w*.15f,h*.22f), Offset(w*.85f,h*.22f), stroke)
