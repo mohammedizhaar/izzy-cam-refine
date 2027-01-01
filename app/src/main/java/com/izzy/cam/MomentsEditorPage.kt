@@ -414,6 +414,26 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 Modifier.fillMaxWidth().weight(1f).background(Color(0xFF09090A)),
                 contentAlignment = Alignment.Center
             ) {
+                Row(
+                    Modifier.align(Alignment.TopStart).padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Canvas(Modifier.size(34.dp)) {
+                        val stroke = 2.8.dp.toPx()
+                        drawRoundRect(NeonLime, topLeft = Offset(size.width * .08f, size.height * .08f),
+                            size = androidx.compose.ui.geometry.Size(size.width * .84f, size.height * .84f),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.width * .18f),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+                        drawCircle(NeonLime, size.width * .25f, center = Offset(size.width * .5f, size.height * .52f),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+                        drawCircle(NeonLime, size.width * .065f, center = Offset(size.width * .73f, size.height * .27f))
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                        Text("moments", color = NeonLime, fontSize = 18.sp, fontWeight = FontWeight.Light)
+                        Text("MEMORIES OF YOUR LIFE", color = NeonLime.copy(alpha = .72f), fontSize = 6.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
                 when {
                     previewFile != null && previewFile!!.exists() -> {
                         GalleryVideoPlayer(
