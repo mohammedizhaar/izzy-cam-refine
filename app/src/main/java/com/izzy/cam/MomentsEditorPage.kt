@@ -310,6 +310,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     }
     var selectedClipIndex by remember { mutableIntStateOf(-1) }
     var activeMomentTool by remember { mutableStateOf("CLIPS") }
+    var trimDragHandle by remember { mutableIntStateOf(0) }
     var editingTrimStartMs by remember { mutableFloatStateOf(0f) }
     var editingTrimEndMs by remember { mutableFloatStateOf(1f) }
     val momentsPreferences = remember(context) { context.getSharedPreferences("izzy_moments_cache", Context.MODE_PRIVATE) }
@@ -591,19 +592,43 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                             selectedClipIndex = -1
                         }.padding(6.dp))
                 }
-                Text("IN  •  ${editingTrimStartMs / 1000f}s", color = TextDim, fontSize = 10.sp)
-                Slider(
-                    value = editingTrimStartMs.coerceIn(0f, (editingTrimEndMs - 500f).coerceAtLeast(0f)),
-                    onValueChange = { value -> editingTrimStartMs = value.coerceAtMost(editingTrimEndMs - 500f) },
-                    valueRange = 0f..(editingTrimEndMs - 500f).coerceAtLeast(1f)
-                )
-                Text("OUT  •  ${editingTrimEndMs / 1000f}s", color = TextDim, fontSize = 10.sp)
-                Slider(
-                    value = editingTrimEndMs.coerceIn(editingTrimStartMs + 500f, clip.media.durationMs.toFloat().coerceAtLeast(editingTrimStartMs + 500f)),
-                    onValueChange = { value -> editingTrimEndMs = value.coerceAtLeast(editingTrimStartMs + 500f) },
-                    valueRange = (editingTrimStartMs + 500f).coerceAtMost(clip.media.durationMs.toFloat()).coerceAtLeast(1f)..clip.media.durationMs.toFloat().coerceAtLeast(1f)
-                )
-                Text("The original gallery clip is never changed.", color = TextDim, fontSize = 9.sp)
+                GalleryVideoPlayer(context, clip.media)
+                Box(
+                    Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(6.dp)).background(CellSurface)
+                        .pointerInput(clip.media.uri, editingTrimStartMs, editingTrimEndMs) {
+                            detectDragGestures(
+                                onDragStart = { point ->
+                                    val sx = editingTrimStartMs / clip.media.durationMs.coerceAtLeast(1L).toFloat() * size.width
+                                    val ex = editingTrimEndMs / clip.media.durationMs.coerceAtLeast(1L).toFloat() * size.width
+                                    trimDragHandle = if (kotlin.math.abs(point.x - sx) <= kotlin.math.abs(point.x - ex)) 1 else 2
+                                },
+                                onDrag = { change, _ ->
+                                    val fraction = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                    val value = fraction * clip.media.durationMs
+                                    if (trimDragHandle == 1) editingTrimStartMs = value.coerceIn(0f, editingTrimEndMs - 500f)
+                                    else editingTrimEndMs = value.coerceIn(editingTrimStartMs + 500f, clip.media.durationMs.toFloat())
+                                    change.consume()
+                                }
+                            )
+                        }
+                ) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val sx = editingTrimStartMs / clip.media.durationMs.coerceAtLeast(1L).toFloat() * size.width
+                        val ex = editingTrimEndMs / clip.media.durationMs.coerceAtLeast(1L).toFloat() * size.width
+                        drawRect(Color.Black.copy(alpha = .58f), Offset.Zero, androidx.compose.ui.geometry.Size(sx, size.height))
+                        drawRect(Color.Black.copy(alpha = .58f), Offset(ex, 0f), androidx.compose.ui.geometry.Size(size.width - ex, size.height))
+                        drawRoundRect(NeonLime, Offset(sx, 0f), androidx.compose.ui.geometry.Size((ex - sx).coerceAtLeast(0f), size.height), style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
+                        drawLine(NeonLime, Offset(sx, 0f), Offset(sx, size.height), 4.dp.toPx())
+                        drawLine(NeonLime, Offset(ex, 0f), Offset(ex, size.height), 4.dp.toPx())
+                        drawCircle(NeonLime, 7.dp.toPx(), Offset(sx, size.height / 2f))
+                        drawCircle(NeonLime, 7.dp.toPx(), Offset(ex, size.height / 2f))
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("IN  •  ${editingTrimStartMs / 1000f}s", color = NeonLime, fontSize = 10.sp)
+                    Text("OUT  •  ${editingTrimEndMs / 1000f}s", color = NeonLime, fontSize = 10.sp)
+                }
+                Text("Drag either lime handle to trim. Original clip stays unchanged.", color = TextDim, fontSize = 9.sp)
             }
         }
     }
