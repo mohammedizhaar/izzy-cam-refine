@@ -203,52 +203,14 @@ private fun MomentChoiceChip(label: String, selected: Boolean, onClick: () -> Un
 
 @Composable
 private fun MomentToolIcon(tool: String, active: Boolean, onClick: () -> Unit) {
-    val tint = if (active) NeonLime else TextDim
     Column(
-        modifier = Modifier.size(width = 48.dp, height = 48.dp).clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 5.dp, vertical = 6.dp)
     ) {
-        Canvas(Modifier.size(23.dp)) {
-            val sw = 1.8.dp.toPx()
-            val w = size.width
-            val h = size.height
-            when (tool) {
-                "CLIPS" -> {
-                    drawRoundRect(tint, Offset(w*.08f,h*.18f), androidx.compose.ui.geometry.Size(w*.84f,h*.64f), androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()), style=androidx.compose.ui.graphics.drawscope.Stroke(sw))
-                    drawLine(tint, Offset(w*.34f,h*.18f), Offset(w*.34f,h*.82f), sw)
-                    drawLine(tint, Offset(w*.66f,h*.18f), Offset(w*.66f,h*.82f), sw)
-                }
-                "TRIM" -> {
-                    drawLine(tint, Offset(w*.18f,h*.2f), Offset(w*.18f,h*.8f), sw)
-                    drawLine(tint, Offset(w*.82f,h*.2f), Offset(w*.82f,h*.8f), sw)
-                    drawLine(tint, Offset(w*.18f,h*.5f), Offset(w*.82f,h*.5f), sw)
-                    drawCircle(tint, 3.dp.toPx(), Offset(w*.18f,h*.5f))
-                    drawCircle(tint, 3.dp.toPx(), Offset(w*.82f,h*.5f))
-                }
-                "TRANSITION" -> {
-                    drawLine(tint, Offset(w*.12f,h*.28f), Offset(w*.48f,h*.5f), sw)
-                    drawLine(tint, Offset(w*.48f,h*.5f), Offset(w*.12f,h*.72f), sw)
-                    drawLine(tint, Offset(w*.52f,h*.28f), Offset(w*.88f,h*.5f), sw)
-                    drawLine(tint, Offset(w*.88f,h*.5f), Offset(w*.52f,h*.72f), sw)
-                }
-                "FILTER" -> {
-                    drawCircle(tint, w*.36f, Offset(w*.5f,h*.5f), style=androidx.compose.ui.graphics.drawscope.Stroke(sw))
-                    drawLine(tint, Offset(w*.5f,h*.02f), Offset(w*.5f,h*.98f), sw)
-                    drawLine(tint, Offset(w*.02f,h*.5f), Offset(w*.98f,h*.5f), sw)
-                }
-                "CROP" -> {
-                    drawLine(tint, Offset(w*.12f,h*.38f), Offset(w*.12f,h*.12f), sw); drawLine(tint, Offset(w*.12f,h*.12f), Offset(w*.38f,h*.12f), sw)
-                    drawLine(tint, Offset(w*.62f,h*.12f), Offset(w*.88f,h*.12f), sw); drawLine(tint, Offset(w*.88f,h*.12f), Offset(w*.88f,h*.38f), sw)
-                    drawLine(tint, Offset(w*.12f,h*.62f), Offset(w*.12f,h*.88f), sw); drawLine(tint, Offset(w*.12f,h*.88f), Offset(w*.38f,h*.88f), sw)
-                    drawLine(tint, Offset(w*.62f,h*.88f), Offset(w*.88f,h*.88f), sw); drawLine(tint, Offset(w*.88f,h*.88f), Offset(w*.88f,h*.62f), sw)
-                }
-                "TEXT" -> {
-                    drawLine(tint, Offset(w*.16f,h*.2f), Offset(w*.84f,h*.2f), sw)
-                    drawLine(tint, Offset(w*.5f,h*.2f), Offset(w*.5f,h*.82f), sw)
-                    drawLine(tint, Offset(w*.3f,h*.82f), Offset(w*.7f,h*.82f), sw)
-                }
-            }
+        Text(tool, color = if (active) NeonLime else TextDim,
+            fontSize = 9.sp, fontWeight = FontWeight.Bold)
+        if (active) {
+            Spacer(Modifier.padding(top = 4.dp).width(18.dp).height(2.dp).background(NeonLime))
         }
     }
 }
