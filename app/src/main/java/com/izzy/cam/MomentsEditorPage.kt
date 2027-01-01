@@ -120,6 +120,13 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.effect.FrameDropEffect
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.RgbMatrix
+import androidx.media3.effect.RgbFilter
+import androidx.media3.effect.ScaleAndRotateTransformation
+import androidx.media3.effect.TextOverlay
+import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.AlphaScale
+import androidx.media3.effect.TimestampWrapper
+import android.text.SpannableString
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
@@ -186,6 +193,19 @@ private fun MomentsVideoPlayer(context: Context, item: GalleryMedia, trimStartMs
             update = { it.player = player },
             modifier = playerModifier
         )
+    }
+}
+
+@Composable
+private fun MomentChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(RoundedCornerShape(7.dp))
+            .background(if (selected) NeonLime else CellSurface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        Text(label, color = if (selected) Color.Black else TextBright,
+            fontSize = 9.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -314,7 +334,12 @@ private fun isLandscapeMomentClip(context: Context, media: GalleryMedia): Boolea
 private data class MomentClip(
     val media: GalleryMedia,
     val trimStartMs: Long = 0L,
-    val trimEndMs: Long = media.durationMs
+    val trimEndMs: Long = media.durationMs,
+    val cropMode: String = "FIT",
+    val rotationDegrees: Float = 0f,
+    val filterName: String = "NONE",
+    val overlayText: String = "",
+    val transitionName: String = "CUT"
 ) {
     val keptDurationMs: Long get() = (trimEndMs - trimStartMs).coerceAtLeast(0L)
 }
@@ -346,16 +371,52 @@ private fun renderMomentsMontage(
                         .build()
                 )
                 .build()
-            val effects = listOf(
-                Presentation.createForWidthAndHeight(
-                    if (landscape) 1920 else 1080,
-                    if (landscape) 1080 else 1920,
-                    Presentation.LAYOUT_SCALE_TO_FIT
-                )
-            )
+            val outputWidth = if (landscape) 1920 else 1080
+            val outputHeight = if (landscape) 1080 else 1920
+            val videoEffects = mutableListOf<androidx.media3.common.Effect>()
+            if (clip.rotationDegrees != 0f) {
+                videoEffects.add(ScaleAndRotateTransformation.Builder()
+                    .setRotationDegrees(clip.rotationDegrees).build())
+            }
+            when (clip.filterName) {
+                "B&W" -> videoEffects.add(RgbFilter.createGrayscaleFilter())
+                "WARM" -> videoEffects.add(RgbFilter.createSepiaFilter())
+                "COOL" -> videoEffects.add(RgbMatrix { _, _ ->
+                    floatArrayOf(
+                        0.92f, 0f, 0f, 0f,
+                        0f, 1.00f, 0f, 0f,
+                        0f, 0f, 1.10f, 0f,
+                        0f, 0f, 0f, 1f
+                    )
+                })
+            }
+            if (clip.overlayText.isNotBlank()) {
+                videoEffects.add(OverlayEffect(mutableListOf(
+                    TextOverlay.createStaticTextOverlay(SpannableString(clip.overlayText))
+                )))
+            }
+            val transitionUs = 300_000L.coerceAtMost((selectedDurationUs / 3L).coerceAtLeast(1L))
+            if (clip.transitionName == "FADE") {
+                videoEffects.add(RgbMatrix { presentationTimeUs, _ ->
+                    val fadeIn = (presentationTimeUs.toFloat() / transitionUs).coerceIn(0f, 1f)
+                    val fadeOut = ((selectedDurationUs - presentationTimeUs).toFloat() / transitionUs).coerceIn(0f, 1f)
+                    val amount = minOf(fadeIn, fadeOut)
+                    floatArrayOf(
+                        amount, 0f, 0f, 0f,
+                        0f, amount, 0f, 0f,
+                        0f, 0f, amount, 0f,
+                        0f, 0f, 0f, 1f
+                    )
+                })
+            }
+            videoEffects.add(Presentation.createForWidthAndHeight(
+                outputWidth, outputHeight,
+                if (clip.cropMode == "FILL") Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
+                else Presentation.LAYOUT_SCALE_TO_FIT
+            ))
             editedItems.add(
                 EditedMediaItem.Builder(mediaItem)
-                    .setEffects(Effects(emptyList(), effects))
+                    .setEffects(Effects(emptyList(), videoEffects))
                     .build()
             )
             remainingUs -= selectedDurationUs
@@ -463,7 +524,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     var buildError by remember { mutableStateOf<String?>(null) }
     var renderVersion by remember { mutableIntStateOf(0) }
     val clipSignature = (if (customMode) "custom|" else "today|") + clips.joinToString("|") {
-        "${it.media.uri}:${it.trimStartMs}:${it.trimEndMs}"
+        "${it.media.uri}:${it.trimStartMs}:${it.trimEndMs}:${it.cropMode}:${it.rotationDegrees}:${it.filterName}:${it.overlayText}:${it.transitionName}"
     } + if (landscapePreview) "|landscape" else "|portrait"
     val signatureKey = if (customMode) "custom_clip_signature" else "clip_signature"
 
@@ -623,6 +684,76 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                         }
                     }
                     else -> Text(buildError ?: "Couldn't prepare today's video.", color = TextDim, fontSize = 12.sp)
+                }
+                if (activeMomentTool in listOf("CROP", "ROTATE", "TRANSITION", "FILTER", "TEXT")) {
+                    val targetIndex = selectedClipIndex.takeIf { it in clips.indices }
+                        ?: highlightedClipIndex.takeIf { it in clips.indices }
+                        ?: clips.indices.firstOrNull()
+                    val target = targetIndex?.let { clips.getOrNull(it) }
+                    Column(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                            .background(Color(0xE9101012)).padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(activeMomentTool, color = NeonLime, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(if (target == null) "SELECT A CLIP BELOW" else "APPLY TO SELECTED CLIP",
+                                color = TextDim, fontSize = 8.sp)
+                        }
+                        when (activeMomentTool) {
+                            "CROP" -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("FIT", "FILL").forEach { choice ->
+                                    MomentChoiceChip(choice, target?.cropMode == choice) {
+                                        targetIndex?.let { clips[it] = clips[it].copy(cropMode = choice) }
+                                    }
+                                }
+                            }
+                            "ROTATE" -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("0°", "90°", "180°", "270°").forEachIndexed { index, choice ->
+                                    MomentChoiceChip(choice, target?.rotationDegrees == index * 90f) {
+                                        targetIndex?.let { clips[it] = clips[it].copy(rotationDegrees = index * 90f) }
+                                    }
+                                }
+                            }
+                            "FILTER" -> Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                listOf("NONE", "B&W", "WARM", "COOL").forEach { choice ->
+                                    MomentChoiceChip(choice, target?.filterName == choice) {
+                                        targetIndex?.let { clips[it] = clips[it].copy(filterName = choice) }
+                                    }
+                                }
+                            }
+                            "TRANSITION" -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("CUT", "FADE").forEach { choice ->
+                                    MomentChoiceChip(choice, target?.transitionName == choice) {
+                                        targetIndex?.let { clips[it] = clips[it].copy(transitionName = choice) }
+                                    }
+                                }
+                            }
+                            "TEXT" -> {
+                                var textValue by remember(targetIndex, target?.overlayText) {
+                                    mutableStateOf(target?.overlayText.orEmpty())
+                                }
+                                BasicTextField(
+                                    value = textValue,
+                                    onValueChange = { value ->
+                                        textValue = value
+                                        targetIndex?.let { clips[it] = clips[it].copy(overlayText = value) }
+                                    },
+                                    singleLine = true,
+                                    textStyle = TextStyle(color = TextBright, fontSize = 14.sp),
+                                    modifier = Modifier.fillMaxWidth().background(CellSurface, RoundedCornerShape(7.dp))
+                                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                                    decorationBox = { inner ->
+                                        Box {
+                                            if (textValue.isEmpty()) Text("Enter text to place over this clip", color = TextDim, fontSize = 12.sp)
+                                            inner()
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
