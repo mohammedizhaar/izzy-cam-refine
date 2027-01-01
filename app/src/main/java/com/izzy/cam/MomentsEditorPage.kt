@@ -608,11 +608,11 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
         Column(Modifier.fillMaxSize()) {
             // Full-bleed preview: no title bar, side inset, or rounded frame.
             Box(
-                Modifier.fillMaxWidth().weight(1f).background(Color(0xFF09090A)),
+                Modifier.fillMaxWidth().weight(if (activeMomentTool == "CLIPS") 1f else 0.65f).background(Color(0xFF09090A)),
                 contentAlignment = Alignment.Center
             ) {
                 Row(
-                    Modifier.align(Alignment.TopStart).zIndex(2f).padding(start = 14.dp, top = 52.dp),
+                    Modifier.align(Alignment.TopStart).zIndex(2f).padding(start = 14.dp, top = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -636,7 +636,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                     contentDescription = "Return to camera",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.align(Alignment.TopEnd).zIndex(2f)
-                        .padding(end = 14.dp, top = 58.dp)
+                        .padding(end = 14.dp, top = 8.dp)
                         .size(34.dp)
                         .clickable(enabled = !isExporting) { onClose() }
                 )
@@ -802,7 +802,8 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                     }
                 }
             } else {
-                Column(Modifier.fillMaxWidth().background(Color(0xFF151518)).padding(horizontal = 12.dp, vertical = 9.dp),
+                Column(Modifier.weight(if (activeMomentTool == "TRIM") 0.9f else 0.65f).fillMaxWidth()
+                    .background(Color(0xFF151518)).padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween) {
