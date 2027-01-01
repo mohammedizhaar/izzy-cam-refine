@@ -553,6 +553,12 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                     previewFile != null && previewFile!!.exists() -> {
                         MomentsVideoPlayer(context, GalleryMedia(Uri.fromFile(previewFile!!), "video/mp4", "Today's Moments", 0L), landscape = landscapePreview)
                     }
+                    customMode && clips.isEmpty() -> {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("make your own moment", color = TextBright, fontSize = 20.sp, fontWeight = FontWeight.Light)
+                            Text("Choose videos from your phone gallery below.", color = TextDim, fontSize = 10.sp)
+                        }
+                    }
                     loadedTodayClips == null -> {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("loading today's clips…", color = TextBright, fontSize = 18.sp, fontWeight = FontWeight.Light)
@@ -581,13 +587,29 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("TODAY'S CUT", color = TextBright, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(if (customMode) "CUSTOM CUT" else "TODAY'S CUT", color = TextBright, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        "${todayClips.size} CLIPS  •  ${(montageDurationMs / 1000L)} SEC / 60 SEC",
+                        "${clips.size} CLIPS  •  ${(montageDurationMs / 1000L)} SEC / 60 SEC",
                         color = TextDim, fontSize = 9.sp
                     )
                 }
-                Box(
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.clip(RoundedCornerShape(8.dp)).background(CellSurface)
+                            .clickable(enabled = !isExporting && !isBuilding) {
+                                customMode = !customMode
+                                addedClips.clear()
+                                clips.clear()
+                                selectedClipIndex = -1
+                                highlightedClipIndex = -1
+                                previewFile = null
+                            }
+                            .padding(horizontal = 13.dp, vertical = 11.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(if (customMode) "TODAY'S CLIP" else "CUSTOM", color = NeonLime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Box(
                     Modifier.clip(RoundedCornerShape(8.dp))
                         .background(if (previewFile != null && !isBuilding && !isExporting) NeonLime else CellSurface)
                         .clickable(enabled = previewFile != null && !isBuilding && !isExporting) {
@@ -596,13 +618,14 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                             scope.launch {
                                 val saved = withContext(Dispatchers.IO) { saveMomentsVideoToGallery(context, source) }
                                 isExporting = false
-                                Toast.makeText(context, if (saved) "Today's Moments exported to Movies/Izzy Cam/Moments" else "Export failed", Toast.LENGTH_LONG).show()
+                                Toast.makeText(context, if (saved) (if (customMode) "Custom Moments exported to Movies/Izzy Cam/Moments" else "Today's Moments exported to Movies/Izzy Cam/Moments") else "Export failed", Toast.LENGTH_LONG).show()
                             }
                         }
                         .padding(horizontal = 18.dp, vertical = 11.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(if (isExporting) "EXPORTING…" else "EXPORT  ↗", color = if (previewFile != null && !isBuilding) Color.Black else TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
 
@@ -624,7 +647,10 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 }
                 Box(
                     Modifier.size(38.dp).clip(CircleShape).background(NeonLime)
-                        .clickable { addClipPicker.launch(arrayOf("video/*")) },
+                        .clickable {
+                            if (customMode) customClipPicker.launch(arrayOf("video/*"))
+                            else addClipPicker.launch(arrayOf("video/*"))
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Text("+", color = BgBlack, fontSize = 27.sp, fontWeight = FontWeight.Bold,
@@ -636,13 +662,13 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("TODAY'S CLIPS", color = TextBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(if (customMode) "SELECTED CLIPS" else "TODAY'S CLIPS", color = TextBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
                 Text("TRIM OR REMOVE", color = TextDim, fontSize = 8.sp, fontWeight = FontWeight.Bold)
             }
 
             if (clips.isEmpty()) {
-                Text("No clips selected for today's cut.", color = TextDim, fontSize = 11.sp,
+                Text(if (customMode) "No clips selected. Tap + to choose videos from your phone gallery." else "No clips selected for today's cut.", color = TextDim, fontSize = 11.sp,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp))
             } else {
                 LazyRow(
