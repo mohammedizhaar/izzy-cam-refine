@@ -302,6 +302,22 @@ private fun queryTodaysIzzyVideos(context: Context): List<GalleryMedia> {
     return result
 }
 
+private fun isLandscapeMomentClip(context: Context, media: GalleryMedia): Boolean? {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(context, media.uri)
+        val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: return null
+        val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: return null
+        val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+        val rotated = rotation == 90 || rotation == 270
+        if (rotated) height > width else width > height
+    } catch (_: Exception) {
+        null
+    } finally {
+        runCatching { retriever.release() }
+    }
+}
+
 private data class MomentClip(
     val media: GalleryMedia,
     val trimStartMs: Long = 0L,
@@ -466,7 +482,11 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     LaunchedEffect(todayClips, addedClips.toList(), customMode) {
         val previous = clips.associateBy { it.media.uri.toString() }
         val sourceClips = if (customMode) addedClips.toList() else todayClips + addedClips
-        val matchingClips = sourceClips.distinctBy { it.uri.toString() }
+        val matchingClips = withContext(Dispatchers.IO) {
+            sourceClips.distinctBy { it.uri.toString() }.filter { media ->
+                isLandscapeMomentClip(context, media) == false
+            }
+        }
         val refreshed = matchingClips.map { media ->
             previous[media.uri.toString()]?.copy(media = media) ?: MomentClip(media)
         }
