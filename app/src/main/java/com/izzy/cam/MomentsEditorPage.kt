@@ -99,6 +99,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -295,6 +296,22 @@ private fun queryTodaysIzzyVideos(context: Context): List<GalleryMedia> {
     return result
 }
 
+private fun isLandscapeMomentClip(context: Context, media: GalleryMedia): Boolean? {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(context, media.uri)
+        val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: return null
+        val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: return null
+        val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+        val rotated = rotation == 90 || rotation == 270
+        if (rotated) height > width else width > height
+    } catch (_: Exception) {
+        null
+    } finally {
+        runCatching { retriever.release() }
+    }
+}
+
 private data class MomentClip(
     val media: GalleryMedia,
     val trimStartMs: Long = 0L,
@@ -416,10 +433,15 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     val todayClips = loadedTodayClips ?: emptyList()
     val clips = remember { mutableStateListOf<MomentClip>() }
     val addedClips = remember { mutableStateListOf<GalleryMedia>() }
-    LaunchedEffect(todayClips, addedClips.toList(), customMode) {
+    LaunchedEffect(todayClips, addedClips.toList(), customMode, landscapePreview) {
         val previous = clips.associateBy { it.media.uri.toString() }
         val sourceClips = if (customMode) addedClips.toList() else todayClips + addedClips
-        val refreshed = sourceClips.distinctBy { it.uri.toString() }.map { media ->
+        val matchingClips = withContext(Dispatchers.IO) {
+            sourceClips.distinctBy { it.uri.toString() }.filter { media ->
+                isLandscapeMomentClip(context, media) == landscapePreview
+            }
+        }
+        val refreshed = matchingClips.map { media ->
             previous[media.uri.toString()]?.copy(media = media) ?: MomentClip(media)
         }
         clips.clear()
@@ -564,15 +586,14 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                         Text("MEMORIES OF YOUR LIFE", color = NeonLime.copy(alpha = .72f), fontSize = 6.sp, fontWeight = FontWeight.Bold)
                     }
                 }
-                Text(
-                    "CAMERA  ✕",
-                    color = NeonLime,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
+                Image(
+                    painter = painterResource(R.drawable.ic_moments_brand),
+                    contentDescription = "Return to camera",
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier.align(Alignment.TopEnd).zIndex(2f)
                         .padding(end = 14.dp, top = 58.dp)
+                        .size(34.dp)
                         .clickable(enabled = !isExporting) { onClose() }
-                        .padding(8.dp)
                 )
                 when {
                     previewFile != null && previewFile!!.exists() -> {
