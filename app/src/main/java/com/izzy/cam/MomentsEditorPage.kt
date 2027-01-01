@@ -169,9 +169,8 @@ private fun MomentsVideoPlayer(context: Context, item: GalleryMedia, trimStartMs
         val landscapeFrameHeight = landscapeFrameWidth * 9f / 16f
         val playerModifier = if (landscape) {
             Modifier
-                .width(landscapeFrameHeight)
-                .height(landscapeFrameWidth)
-                .graphicsLayer { rotationZ = 90f }
+                .width(landscapeFrameWidth)
+                .height(landscapeFrameHeight)
         } else {
             Modifier.fillMaxSize()
         }
@@ -179,7 +178,7 @@ private fun MomentsVideoPlayer(context: Context, item: GalleryMedia, trimStartMs
             factory = {
                 PlayerView(it).apply {
                     useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    resizeMode = if (landscape) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                     this.player = player
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
                 }
