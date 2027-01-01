@@ -308,6 +308,7 @@ private fun renderMomentsMontage(
     context: Context,
     clips: List<MomentClip>,
     outputFile: File,
+    landscape: Boolean,
     onComplete: (Boolean, String?) -> Unit
 ) {
     try {
@@ -331,7 +332,9 @@ private fun renderMomentsMontage(
                 .build()
             val effects = listOf(
                 Presentation.createForWidthAndHeight(
-                    1080, 1920, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
+                    if (landscape) 1920 else 1080,
+                    if (landscape) 1080 else 1920,
+                    Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
                 )
             )
             editedItems.add(
@@ -438,7 +441,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     var renderVersion by remember { mutableIntStateOf(0) }
     val clipSignature = clips.joinToString("|") {
         "${it.media.uri}:${it.trimStartMs}:${it.trimEndMs}"
-    }
+    } + if (landscapePreview) "|landscape" else "|portrait"
 
     LaunchedEffect(loadedTodayClips, clipSignature) {
         if (loadedTodayClips == null) return@LaunchedEffect
@@ -456,7 +459,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
             val output = File(context.cacheDir, "izzy_moments_build_" + version + ".mp4")
             isBuilding = true
             buildError = null
-            renderMomentsMontage(context, clips.toList(), output) { success, error ->
+            renderMomentsMontage(context, clips.toList(), output, landscapePreview) { success, error ->
                 if (renderVersion == version) {
                     isBuilding = false
                     if (success) {
