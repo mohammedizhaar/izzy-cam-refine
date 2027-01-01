@@ -112,6 +112,9 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.effect.FrameDropEffect
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.RgbMatrix
@@ -133,6 +136,85 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+@Composable
+private fun MomentsVideoPlayer(context: Context, item: GalleryMedia) {
+    val player = remember(item.uri) {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(item.uri))
+            repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
+            prepare()
+            playWhenReady = true
+        }
+    }
+    DisposableEffect(player) {
+        onDispose { player.release() }
+    }
+    AndroidView(
+        factory = {
+            PlayerView(it).apply {
+                useController = false
+                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                this.player = player
+                setShutterBackgroundColor(android.graphics.Color.BLACK)
+            }
+        },
+        update = { it.player = player },
+        modifier = Modifier.fillMaxSize()
+    )
+}
+
+@Composable
+private fun MomentToolIcon(tool: String, active: Boolean, onClick: () -> Unit) {
+    val tint = if (active) NeonLime else TextDim
+    Column(
+        modifier = Modifier.size(width = 48.dp, height = 48.dp).clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Canvas(Modifier.size(23.dp)) {
+            val sw = 1.8.dp.toPx()
+            val w = size.width
+            val h = size.height
+            when (tool) {
+                "CLIPS" -> {
+                    drawRoundRect(tint, Offset(w*.08f,h*.18f), androidx.compose.ui.geometry.Size(w*.84f,h*.64f), androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()), style=androidx.compose.ui.graphics.drawscope.Stroke(sw))
+                    drawLine(tint, Offset(w*.34f,h*.18f), Offset(w*.34f,h*.82f), sw)
+                    drawLine(tint, Offset(w*.66f,h*.18f), Offset(w*.66f,h*.82f), sw)
+                }
+                "TRIM" -> {
+                    drawLine(tint, Offset(w*.18f,h*.2f), Offset(w*.18f,h*.8f), sw)
+                    drawLine(tint, Offset(w*.82f,h*.2f), Offset(w*.82f,h*.8f), sw)
+                    drawLine(tint, Offset(w*.18f,h*.5f), Offset(w*.82f,h*.5f), sw)
+                    drawCircle(tint, 3.dp.toPx(), Offset(w*.18f,h*.5f))
+                    drawCircle(tint, 3.dp.toPx(), Offset(w*.82f,h*.5f))
+                }
+                "TRANSITION" -> {
+                    drawLine(tint, Offset(w*.12f,h*.28f), Offset(w*.48f,h*.5f), sw)
+                    drawLine(tint, Offset(w*.48f,h*.5f), Offset(w*.12f,h*.72f), sw)
+                    drawLine(tint, Offset(w*.52f,h*.28f), Offset(w*.88f,h*.5f), sw)
+                    drawLine(tint, Offset(w*.88f,h*.5f), Offset(w*.52f,h*.72f), sw)
+                }
+                "FILTER" -> {
+                    drawCircle(tint, w*.36f, Offset(w*.5f,h*.5f), style=androidx.compose.ui.graphics.drawscope.Stroke(sw))
+                    drawLine(tint, Offset(w*.5f,h*.02f), Offset(w*.5f,h*.98f), sw)
+                    drawLine(tint, Offset(w*.02f,h*.5f), Offset(w*.98f,h*.5f), sw)
+                }
+                "CROP" -> {
+                    drawLine(tint, Offset(w*.12f,h*.38f), Offset(w*.12f,h*.12f), sw); drawLine(tint, Offset(w*.12f,h*.12f), Offset(w*.38f,h*.12f), sw)
+                    drawLine(tint, Offset(w*.62f,h*.12f), Offset(w*.88f,h*.12f), sw); drawLine(tint, Offset(w*.88f,h*.12f), Offset(w*.88f,h*.38f), sw)
+                    drawLine(tint, Offset(w*.12f,h*.62f), Offset(w*.12f,h*.88f), sw); drawLine(tint, Offset(w*.12f,h*.88f), Offset(w*.38f,h*.88f), sw)
+                    drawLine(tint, Offset(w*.62f,h*.88f), Offset(w*.88f,h*.88f), sw); drawLine(tint, Offset(w*.88f,h*.88f), Offset(w*.88f,h*.62f), sw)
+                }
+                "TEXT" -> {
+                    drawLine(tint, Offset(w*.16f,h*.2f), Offset(w*.84f,h*.2f), sw)
+                    drawLine(tint, Offset(w*.5f,h*.2f), Offset(w*.5f,h*.82f), sw)
+                    drawLine(tint, Offset(w*.3f,h*.82f), Offset(w*.7f,h*.82f), sw)
+                }
+            }
+        }
+    }
+}
 
 private fun queryTodaysIzzyVideos(context: Context): List<GalleryMedia> {
     val startOfTodaySeconds = java.util.Calendar.getInstance().apply {
@@ -416,7 +498,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 contentAlignment = Alignment.Center
             ) {
                 Row(
-                    Modifier.align(Alignment.TopStart).padding(14.dp),
+                    Modifier.align(Alignment.TopStart).padding(start = 14.dp, top = 52.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -437,7 +519,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 }
                 when {
                     previewFile != null && previewFile!!.exists() -> {
-                        GalleryVideoPlayer(
+                        MomentsVideoPlayer(
                             context,
                             GalleryMedia(Uri.fromFile(previewFile!!), "video/mp4", "Today's Moments", 0L)
                         )
@@ -490,36 +572,29 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
             }
 
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 listOf("CLIPS", "TRIM", "TRANSITION", "FILTER", "CROP", "TEXT").forEach { tool ->
-                    Text(
-                        tool,
-                        color = if (activeMomentTool == tool) NeonLime else TextDim,
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clickable {
-                            activeMomentTool = tool
-                            if (tool == "TRIM" && clips.isNotEmpty()) {
-                                selectedClipIndex = selectedClipIndex.coerceIn(0, clips.lastIndex)
-                                val clip = clips[selectedClipIndex]
-                                editingTrimStartMs = clip.trimStartMs.toFloat()
-                                editingTrimEndMs = clip.trimEndMs.toFloat()
-                            }
-                        }.padding(horizontal = 3.dp, vertical = 9.dp)
-                    )
+                    MomentToolIcon(tool, activeMomentTool == tool) {
+                        activeMomentTool = tool
+                        if (tool == "TRIM" && clips.isNotEmpty()) {
+                            selectedClipIndex = selectedClipIndex.coerceIn(0, clips.lastIndex)
+                            val clip = clips[selectedClipIndex]
+                            editingTrimStartMs = clip.trimStartMs.toFloat()
+                            editingTrimEndMs = clip.trimEndMs.toFloat()
+                        }
+                    }
                 }
-                Text(
-                    "+",
-                    color = BgBlack,
-                    fontSize = 21.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.size(30.dp).clip(CircleShape).background(NeonLime)
+                Box(
+                    Modifier.size(38.dp).clip(CircleShape).background(NeonLime)
                         .clickable { addClipPicker.launch(arrayOf("video/*")) },
-                    textAlign = TextAlign.Center
-                )
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("+", color = BgBlack, fontSize = 27.sp, fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center, modifier = Modifier.offset(y = (-1).dp))
+                }
             }
 
             Row(
@@ -592,7 +667,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                             selectedClipIndex = -1
                         }.padding(6.dp))
                 }
-                GalleryVideoPlayer(context, clip.media)
+                MomentsVideoPlayer(context, clip.media)
                 Box(
                     Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(6.dp)).background(CellSurface)
                         .pointerInput(clip.media.uri, editingTrimStartMs, editingTrimEndMs) {
