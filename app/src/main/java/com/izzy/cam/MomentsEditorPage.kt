@@ -464,6 +464,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     val totalSelectedMs = clips.sumOf { it.keptDurationMs }
     val montageDurationMs = totalSelectedMs.coerceAtMost(60_000L)
     val selectedClip = clips.getOrNull(selectedClipIndex)
+    val previewClip = selectedClip ?: clips.firstOrNull()
     val todayLabel = SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(System.currentTimeMillis()).lowercase()
     val scope = rememberCoroutineScope()
     val addClipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -531,22 +532,43 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                     }
                 }
                 when {
-                    selectedClip != null -> {
-                        MomentsVideoPlayer(context, selectedClip.media, selectedClip.trimStartMs, selectedClip.trimEndMs, landscapePreview)
+                    previewClip != null -> {
+                        MomentsVideoPlayer(context, previewClip.media, previewClip.trimStartMs, previewClip.trimEndMs, landscapePreview)
+                        if (isBuilding) {
+                            Column(
+                                Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp)
+                                    .clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = .72f))
+                                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text("putting today together…", color = TextBright, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                                Text("Preparing your one-minute cut", color = TextDim, fontSize = 10.sp)
+                            }
+                        } else if (buildError != null && selectedClip == null) {
+                            Text(buildError!!, Modifier.align(Alignment.BottomCenter).padding(16.dp)
+                                .clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = .75f)).padding(10.dp),
+                                color = TextBright, fontSize = 11.sp)
+                        }
                     }
                     previewFile != null && previewFile!!.exists() -> {
                         MomentsVideoPlayer(context, GalleryMedia(Uri.fromFile(previewFile!!), "video/mp4", "Today's Moments", 0L), landscape = landscapePreview)
                     }
-                    todayClips.isEmpty() -> {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("nothing captured today", color = TextBright, fontSize = 21.sp, fontWeight = FontWeight.Light)
-                            Text("Today's videos from your Izzy Cam gallery will appear here.", color = TextDim, fontSize = 11.sp, textAlign = TextAlign.Center)
+                    loadedTodayClips == null -> {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("loading today's clips…", color = TextBright, fontSize = 18.sp, fontWeight = FontWeight.Light)
+                            Text("Finding videos in your Izzy Cam gallery", color = TextDim, fontSize = 10.sp)
                         }
                     }
                     isBuilding -> {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("putting today together…", color = TextBright, fontSize = 18.sp, fontWeight = FontWeight.Light)
                             Text("Preparing your one-minute cut", color = TextDim, fontSize = 10.sp)
+                        }
+                    }
+                    todayClips.isEmpty() -> {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("nothing captured today", color = TextBright, fontSize = 21.sp, fontWeight = FontWeight.Light)
+                            Text("Today's videos from your Izzy Cam gallery will appear here.", color = TextDim, fontSize = 11.sp, textAlign = TextAlign.Center)
                         }
                     }
                     else -> Text(buildError ?: "Couldn't prepare today's video.", color = TextDim, fontSize = 12.sp)
