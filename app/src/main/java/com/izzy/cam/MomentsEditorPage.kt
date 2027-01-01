@@ -140,11 +140,16 @@ import kotlin.math.roundToInt
 
 @Composable
 private fun MomentsVideoPlayer(context: Context, item: GalleryMedia, trimStartMs: Long = 0L, trimEndMs: Long = item.durationMs, landscape: Boolean = false) {
-    val player = remember(item.uri, trimStartMs, trimEndMs) {
-        val end = trimEndMs.coerceAtLeast(trimStartMs + 1L).coerceAtMost(item.durationMs.coerceAtLeast(trimStartMs + 1L))
-        val mediaItem = MediaItem.Builder().setUri(item.uri)
-            .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder()
-                .setStartPositionMs(trimStartMs.coerceAtLeast(0L)).setEndPositionMs(end).build()).build()
+    val player = remember(item.uri, trimStartMs, trimEndMs, item.durationMs) {
+        val hasValidTrim = item.durationMs > 0L && trimEndMs > trimStartMs
+        val mediaItem = if (hasValidTrim) {
+            val end = trimEndMs.coerceAtMost(item.durationMs).coerceAtLeast(trimStartMs + 1L)
+            MediaItem.Builder().setUri(item.uri)
+                .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(trimStartMs.coerceAtLeast(0L)).setEndPositionMs(end).build()).build()
+        } else {
+            MediaItem.fromUri(item.uri)
+        }
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(mediaItem)
             repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
