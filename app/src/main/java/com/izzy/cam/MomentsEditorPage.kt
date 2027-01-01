@@ -406,6 +406,7 @@ private fun saveMomentsVideoToGallery(context: Context, sourceFile: File): Boole
 
 @Composable
 fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
+    var customMode by remember { mutableStateOf(false) }
     val loadedTodayClips by produceState<List<GalleryMedia>?>(initialValue = null, context) {
         while (true) {
             value = withContext(Dispatchers.IO) { queryTodaysIzzyVideos(context) }
@@ -415,9 +416,10 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     val todayClips = loadedTodayClips ?: emptyList()
     val clips = remember { mutableStateListOf<MomentClip>() }
     val addedClips = remember { mutableStateListOf<GalleryMedia>() }
-    LaunchedEffect(todayClips, addedClips.size) {
+    LaunchedEffect(todayClips, addedClips.toList(), customMode) {
         val previous = clips.associateBy { it.media.uri.toString() }
-        val refreshed = (todayClips + addedClips).distinctBy { it.uri.toString() }.map { media ->
+        val sourceClips = if (customMode) addedClips.toList() else todayClips + addedClips
+        val refreshed = sourceClips.distinctBy { it.uri.toString() }.map { media ->
             previous[media.uri.toString()]?.copy(media = media) ?: MomentClip(media)
         }
         clips.clear()
@@ -433,27 +435,28 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     val latestEditingTrimStartMs = rememberUpdatedState(editingTrimStartMs)
     val latestEditingTrimEndMs = rememberUpdatedState(editingTrimEndMs)
     val momentsPreferences = remember(context) { context.getSharedPreferences("izzy_moments_cache", Context.MODE_PRIVATE) }
-    val cachedPreview = remember(context) { File(context.cacheDir, "izzy_moments_today.mp4") }
-    var previewFile by remember { mutableStateOf(cachedPreview.takeIf { it.exists() && it.length() > 0L }) }
+    val cachedPreview = remember(context, customMode) { File(context.cacheDir, if (customMode) "izzy_moments_custom.mp4" else "izzy_moments_today.mp4") }
+    var previewFile by remember(customMode) { mutableStateOf(cachedPreview.takeIf { it.exists() && it.length() > 0L }) }
     var isBuilding by remember { mutableStateOf(false) }
     var isExporting by remember { mutableStateOf(false) }
     var buildError by remember { mutableStateOf<String?>(null) }
     var renderVersion by remember { mutableIntStateOf(0) }
-    val clipSignature = clips.joinToString("|") {
+    val clipSignature = (if (customMode) "custom|" else "today|") + clips.joinToString("|") {
         "${it.media.uri}:${it.trimStartMs}:${it.trimEndMs}"
     } + if (landscapePreview) "|landscape" else "|portrait"
+    val signatureKey = if (customMode) "custom_clip_signature" else "clip_signature"
 
-    LaunchedEffect(loadedTodayClips, clipSignature) {
-        if (loadedTodayClips == null) return@LaunchedEffect
-        if (todayClips.isNotEmpty() && clips.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(loadedTodayClips, clipSignature, customMode) {
+        if (!customMode && loadedTodayClips == null) return@LaunchedEffect
+        if (!customMode && todayClips.isNotEmpty() && clips.isEmpty()) return@LaunchedEffect
         if ((customMode && clips.isEmpty()) || (!customMode && (todayClips.isEmpty() || clips.isEmpty()))) {
             renderVersion += 1
             previewFile = null
             cachedPreview.delete()
-            momentsPreferences.edit().remove("clip_signature").apply()
+            momentsPreferences.edit().remove(signatureKey).apply()
             isBuilding = false
             buildError = null
-        } else if (momentsPreferences.getString("clip_signature", null) != clipSignature || !cachedPreview.exists() || cachedPreview.length() == 0L) {
+        } else if (momentsPreferences.getString(signatureKey, null) != clipSignature || !cachedPreview.exists() || cachedPreview.length() == 0L) {
             renderVersion += 1
             val version = renderVersion
             val output = File(context.cacheDir, "izzy_moments_build_" + version + ".mp4")
@@ -465,7 +468,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                     if (success) {
                         runCatching {
                             output.copyTo(cachedPreview, overwrite = true)
-                            momentsPreferences.edit().putString("clip_signature", clipSignature).apply()
+                            momentsPreferences.edit().putString(signatureKey, clipSignature).apply()
                             output.delete()
                             previewFile = cachedPreview
                         }.onFailure {
@@ -490,6 +493,28 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     val selectedClip = clips.getOrNull(selectedClipIndex)
     val todayLabel = SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(System.currentTimeMillis()).lowercase()
     val scope = rememberCoroutineScope()
+    val customClipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        uris.forEach { uri ->
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        }
+        scope.launch {
+            val mediaItems = withContext(Dispatchers.IO) {
+                uris.mapNotNull { uri ->
+                    runCatching {
+                        val retriever = MediaMetadataRetriever()
+                        try {
+                            retriever.setDataSource(context, uri)
+                            val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                            if (duration <= 0L) null else GalleryMedia(uri, context.contentResolver.getType(uri) ?: "video/mp4", "Selected clip", System.currentTimeMillis() / 1000L, duration)
+                        } finally { retriever.release() }
+                    }.getOrNull()
+                }
+            }
+            addedClips.clear()
+            addedClips.addAll(mediaItems.distinctBy { it.uri.toString() })
+            if (mediaItems.isEmpty()) Toast.makeText(context, "No usable videos selected", Toast.LENGTH_SHORT).show()
+        }
+    }
     val addClipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
