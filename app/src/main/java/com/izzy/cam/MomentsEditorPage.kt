@@ -155,9 +155,7 @@ private fun MomentsVideoPlayer(context: Context, item: GalleryMedia, trimStartMs
             MediaItem.Builder().setUri(item.uri)
                 .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder()
                     .setStartPositionMs(trimStartMs.coerceAtLeast(0L)).setEndPositionMs(end).build()).build()
-        } else {
-            MediaItem.fromUri(item.uri)
-        }
+        } else MediaItem.fromUri(item.uri)
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(mediaItem)
             repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
@@ -165,14 +163,18 @@ private fun MomentsVideoPlayer(context: Context, item: GalleryMedia, trimStartMs
             playWhenReady = true
         }
     }
-    DisposableEffect(player) {
-        onDispose { player.release() }
+    var playbackPosition by remember(player) { mutableLongStateOf(0L) }
+    var playbackDuration by remember(player) { mutableLongStateOf(0L) }
+    var seeking by remember(player) { mutableStateOf(false) }
+    LaunchedEffect(player, seeking) {
+        while (true) {
+            playbackDuration = player.duration.takeIf { it > 0L && it != androidx.media3.common.C.TIME_UNSET } ?: item.durationMs
+            if (!seeking) playbackPosition = player.currentPosition.coerceAtLeast(0L)
+            delay(200L)
+        }
     }
-    BoxWithConstraints(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
-    ) {
-        val playerModifier = Modifier.fillMaxSize()
+    DisposableEffect(player) { onDispose { player.release() } }
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         AndroidView(
             factory = {
                 PlayerView(it).apply {
@@ -183,8 +185,28 @@ private fun MomentsVideoPlayer(context: Context, item: GalleryMedia, trimStartMs
                 }
             },
             update = { it.player = player },
-            modifier = playerModifier
+            modifier = Modifier.weight(1f).fillMaxWidth()
         )
+        val duration = playbackDuration.coerceAtLeast(1L)
+        fun timeLabel(value: Long): String {
+            val seconds = (value.coerceAtLeast(0L) / 1000L).toInt()
+            return String.format(Locale.US, "%d:%02d", seconds / 60, seconds % 60)
+        }
+        Row(
+            Modifier.fillMaxWidth().height(42.dp).background(Color(0xE9101012)).padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(timeLabel(playbackPosition), color = TextBright, fontSize = 9.sp)
+            Slider(
+                value = playbackPosition.coerceIn(0L, duration).toFloat(),
+                onValueChange = { value -> seeking = true; playbackPosition = value.toLong() },
+                onValueChangeFinished = { player.seekTo(playbackPosition.coerceIn(0L, duration)); seeking = false },
+                valueRange = 0f..duration.toFloat(),
+                modifier = Modifier.weight(1f).height(24.dp)
+            )
+            Text(timeLabel(duration), color = TextDim, fontSize = 9.sp)
+        }
     }
 }
 
@@ -203,15 +225,52 @@ private fun MomentChoiceChip(label: String, selected: Boolean, onClick: () -> Un
 
 @Composable
 private fun MomentToolIcon(tool: String, active: Boolean, onClick: () -> Unit) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 5.dp, vertical = 6.dp)
-    ) {
-        Text(tool, color = if (active) NeonLime else TextDim,
-            fontSize = 9.sp, fontWeight = FontWeight.Bold)
-        if (active) {
-            Spacer(Modifier.padding(top = 4.dp).width(18.dp).height(2.dp).background(NeonLime))
+    val iconColor = if (active) NeonLime else TextDim
+    Column(horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp)) {
+        Canvas(Modifier.size(25.dp)) {
+            val stroke = 1.8.dp.toPx()
+            val style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                join = androidx.compose.ui.graphics.StrokeJoin.Round)
+            val w = size.width
+            val h = size.height
+            when (tool) {
+                "TRIM" -> {
+                    drawCircle(iconColor, w * .13f, Offset(w * .22f, h * .76f), style)
+                    drawCircle(iconColor, w * .13f, Offset(w * .78f, h * .76f), style)
+                    drawLine(iconColor, Offset(w * .30f, h * .66f), Offset(w * .76f, h * .16f), stroke)
+                    drawLine(iconColor, Offset(w * .70f, h * .66f), Offset(w * .24f, h * .16f), stroke)
+                }
+                "CROP" -> {
+                    drawLine(iconColor, Offset(w*.12f,h*.38f), Offset(w*.12f,h*.12f), stroke)
+                    drawLine(iconColor, Offset(w*.12f,h*.12f), Offset(w*.38f,h*.12f), stroke)
+                    drawLine(iconColor, Offset(w*.62f,h*.12f), Offset(w*.88f,h*.12f), stroke)
+                    drawLine(iconColor, Offset(w*.88f,h*.12f), Offset(w*.88f,h*.38f), stroke)
+                    drawLine(iconColor, Offset(w*.12f,h*.62f), Offset(w*.12f,h*.88f), stroke)
+                    drawLine(iconColor, Offset(w*.12f,h*.88f), Offset(w*.38f,h*.88f), stroke)
+                    drawLine(iconColor, Offset(w*.62f,h*.88f), Offset(w*.88f,h*.88f), stroke)
+                    drawLine(iconColor, Offset(w*.88f,h*.88f), Offset(w*.88f,h*.62f), stroke)
+                }
+                "ROTATE" -> {
+                    drawArc(iconColor, 205f, 285f, false, Offset(w*.12f,h*.12f),
+                        androidx.compose.ui.geometry.Size(w*.76f,h*.76f), style)
+                    drawLine(iconColor, Offset(w*.72f,h*.10f), Offset(w*.91f,h*.12f), stroke)
+                    drawLine(iconColor, Offset(w*.91f,h*.12f), Offset(w*.86f,h*.31f), stroke)
+                }
+                "FILTER" -> {
+                    drawCircle(iconColor, w*.24f, Offset(w*.38f,h*.38f), style)
+                    drawCircle(iconColor, w*.24f, Offset(w*.62f,h*.38f), style)
+                    drawCircle(iconColor, w*.24f, Offset(w*.50f,h*.65f), style)
+                }
+                "TEXT" -> {
+                    drawLine(iconColor, Offset(w*.15f,h*.22f), Offset(w*.85f,h*.22f), stroke)
+                    drawLine(iconColor, Offset(w*.50f,h*.22f), Offset(w*.50f,h*.82f), stroke)
+                    drawLine(iconColor, Offset(w*.30f,h*.82f), Offset(w*.70f,h*.82f), stroke)
+                }
+            }
         }
+        if (active) Spacer(Modifier.padding(top = 4.dp).width(18.dp).height(2.dp).background(NeonLime))
     }
 }
 
@@ -287,8 +346,7 @@ private data class MomentClip(
     val cropMode: String = "FIT",
     val rotationDegrees: Float = 0f,
     val filterName: String = "NONE",
-    val overlayText: String = "",
-    val transitionName: String = "CUT"
+    val overlayText: String = ""
 ) {
     val keptDurationMs: Long get() = (trimEndMs - trimStartMs).coerceAtLeast(0L)
 }
@@ -342,20 +400,6 @@ private fun renderMomentsMontage(
                 videoEffects.add(OverlayEffect(mutableListOf(
                     TextOverlay.createStaticTextOverlay(SpannableString(clip.overlayText))
                 )))
-            }
-            val transitionUs = 300_000L.coerceAtMost((selectedDurationUs / 3L).coerceAtLeast(1L))
-            if (clip.transitionName == "FADE") {
-                videoEffects.add(RgbMatrix { presentationTimeUs, _ ->
-                    val fadeIn = (presentationTimeUs.toFloat() / transitionUs).coerceIn(0f, 1f)
-                    val fadeOut = ((selectedDurationUs - presentationTimeUs).toFloat() / transitionUs).coerceIn(0f, 1f)
-                    val amount = minOf(fadeIn, fadeOut)
-                    floatArrayOf(
-                        amount, 0f, 0f, 0f,
-                        0f, amount, 0f, 0f,
-                        0f, 0f, amount, 0f,
-                        0f, 0f, 0f, 1f
-                    )
-                })
             }
             videoEffects.add(Presentation.createForWidthAndHeight(
                 outputWidth, outputHeight,
@@ -471,7 +515,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     var buildError by remember { mutableStateOf<String?>(null) }
     var renderVersion by remember { mutableIntStateOf(0) }
     val clipSignature = (if (customMode) "custom|" else "today|") + clips.joinToString("|") {
-        "${it.media.uri}:${it.trimStartMs}:${it.trimEndMs}:${it.cropMode}:${it.rotationDegrees}:${it.filterName}:${it.overlayText}:${it.transitionName}"
+        "${it.media.uri}:${it.trimStartMs}:${it.trimEndMs}:${it.cropMode}:${it.rotationDegrees}:${it.filterName}:${it.overlayText}"
     }
     val signatureKey = if (customMode) "custom_clip_signature" else "clip_signature"
 
@@ -632,7 +676,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                     }
                     else -> Text(buildError ?: "Couldn't prepare today's video.", color = TextDim, fontSize = 12.sp)
                 }
-                if (activeMomentTool in listOf("CROP", "ROTATE", "TRANSITION", "FILTER", "TEXT")) {
+                if (activeMomentTool in listOf("CROP", "ROTATE", "FILTER", "TEXT")) {
                     val targetIndex = selectedClipIndex.takeIf { it in clips.indices }
                         ?: highlightedClipIndex.takeIf { it in clips.indices }
                         ?: clips.indices.firstOrNull()
@@ -667,13 +711,6 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                                 listOf("NONE", "B&W", "WARM", "COOL").forEach { choice ->
                                     MomentChoiceChip(choice, target?.filterName == choice) {
                                         targetIndex?.let { clips[it] = clips[it].copy(filterName = choice) }
-                                    }
-                                }
-                            }
-                            "TRANSITION" -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf("CUT", "FADE").forEach { choice ->
-                                    MomentChoiceChip(choice, target?.transitionName == choice) {
-                                        targetIndex?.let { clips[it] = clips[it].copy(transitionName = choice) }
                                     }
                                 }
                             }
@@ -757,7 +794,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf("TRIM", "TRANSITION", "FILTER", "CROP", "TEXT").forEach { tool ->
+                listOf("TRIM", "CROP", "ROTATE", "FILTER", "TEXT").forEach { tool ->
                     MomentToolIcon(tool, activeMomentTool == tool) {
                         activeMomentTool = tool
                         if (tool == "TRIM" && clips.isNotEmpty()) {
