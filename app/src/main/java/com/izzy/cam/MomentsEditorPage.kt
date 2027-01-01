@@ -159,6 +159,8 @@ private fun MomentsVideoPlayer(context: Context, item: GalleryMedia, trimStartMs
         factory = {
             PlayerView(it).apply {
                 useController = false
+                // TextureView composes correctly with the Moments brand mark overlay.
+                setUseTextureView(true)
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                 this.player = player
                 setShutterBackgroundColor(android.graphics.Color.BLACK)
