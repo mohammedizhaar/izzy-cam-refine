@@ -149,6 +149,7 @@ import kotlin.math.roundToInt
 
 @Composable
 private fun MomentsVideoPlayer(context: Context, item: GalleryMedia, trimStartMs: Long = 0L, trimEndMs: Long = item.durationMs) {
+    val lifecycleOwner = LocalLifecycleOwner.current
     val player = remember(item.uri, trimStartMs, trimEndMs, item.durationMs) {
         val hasValidTrim = item.durationMs > 0L && trimEndMs > trimStartMs
         val mediaItem = if (hasValidTrim) {
@@ -164,51 +165,35 @@ private fun MomentsVideoPlayer(context: Context, item: GalleryMedia, trimStartMs
             playWhenReady = true
         }
     }
-    var playbackPosition by remember(player) { mutableLongStateOf(0L) }
-    var playbackDuration by remember(player) { mutableLongStateOf(0L) }
-    var seeking by remember(player) { mutableStateOf(false) }
-    LaunchedEffect(player, seeking) {
-        while (true) {
-            playbackDuration = player.duration.takeIf { it > 0L && it != androidx.media3.common.C.TIME_UNSET } ?: item.durationMs
-            if (!seeking) playbackPosition = player.currentPosition.coerceAtLeast(0L)
-            delay(200L)
+    DisposableEffect(player, lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE,
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> player.pause()
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> player.play()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        if (!lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) player.pause()
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            player.pause()
+            player.release()
         }
     }
-    DisposableEffect(player) { onDispose { player.release() } }
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        AndroidView(
-            factory = {
-                PlayerView(it).apply {
-                    useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                    this.player = player
-                    setShutterBackgroundColor(android.graphics.Color.BLACK)
-                }
-            },
-            update = { it.player = player },
-            modifier = Modifier.weight(1f).fillMaxWidth()
-        )
-        val duration = playbackDuration.coerceAtLeast(1L)
-        fun timeLabel(value: Long): String {
-            val seconds = (value.coerceAtLeast(0L) / 1000L).toInt()
-            return String.format(Locale.US, "%d:%02d", seconds / 60, seconds % 60)
-        }
-        Row(
-            Modifier.fillMaxWidth().height(42.dp).background(Color(0xE9101012)).padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(timeLabel(playbackPosition), color = TextBright, fontSize = 9.sp)
-            Slider(
-                value = playbackPosition.coerceIn(0L, duration).toFloat(),
-                onValueChange = { value -> seeking = true; playbackPosition = value.toLong() },
-                onValueChangeFinished = { player.seekTo(playbackPosition.coerceIn(0L, duration)); seeking = false },
-                valueRange = 0f..duration.toFloat(),
-                modifier = Modifier.weight(1f).height(24.dp)
-            )
-            Text(timeLabel(duration), color = TextDim, fontSize = 9.sp)
-        }
-    }
+    AndroidView(
+        factory = {
+            PlayerView(it).apply {
+                useController = false
+                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                this.player = player
+                setShutterBackgroundColor(android.graphics.Color.BLACK)
+            }
+        },
+        update = { it.player = player },
+        modifier = Modifier.fillMaxSize()
+    )
 }
 
 @Composable
@@ -539,6 +524,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
             buildError = null
         } else if (momentsPreferences.getString(signatureKey, null) != clipSignature || !cachedPreview.exists() || cachedPreview.length() == 0L) {
             renderVersion += 1
+            previewFile = null
             val version = renderVersion
             val output = File(context.cacheDir, "izzy_moments_build_" + version + ".mp4")
             isBuilding = true
@@ -654,7 +640,16 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                         .size(34.dp)
                         .clickable(enabled = !isExporting) { onClose() }
                 )
+                val operationIndex = selectedClipIndex.takeIf { it in clips.indices }
+                    ?: highlightedClipIndex.takeIf { it in clips.indices }
+                    ?: clips.indices.firstOrNull()
+                val operationClip = operationIndex?.let { clips.getOrNull(it) }
                 when {
+                    activeMomentTool != "CLIPS" && operationClip != null -> {
+                        MomentsVideoPlayer(context, operationClip.media,
+                            if (activeMomentTool == "TRIM") editingTrimStartMs.toLong() else operationClip.trimStartMs,
+                            if (activeMomentTool == "TRIM") editingTrimEndMs.toLong() else operationClip.trimEndMs)
+                    }
                     previewFile != null && previewFile!!.exists() -> {
                         MomentsVideoPlayer(context, GalleryMedia(Uri.fromFile(previewFile!!), "video/mp4", "Today's Moments", 0L))
                     }
@@ -684,69 +679,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                     }
                     else -> Text(buildError ?: "Couldn't prepare today's video.", color = TextDim, fontSize = 12.sp)
                 }
-                if (activeMomentTool in listOf("CROP", "ROTATE", "FILTER", "TEXT")) {
-                    val targetIndex = selectedClipIndex.takeIf { it in clips.indices }
-                        ?: highlightedClipIndex.takeIf { it in clips.indices }
-                        ?: clips.indices.firstOrNull()
-                    val target = targetIndex?.let { clips.getOrNull(it) }
-                    Column(
-                        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                            .background(Color(0xE9101012)).padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Text(activeMomentTool, color = NeonLime, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            Text(if (target == null) "SELECT A CLIP BELOW" else "APPLY TO SELECTED CLIP",
-                                color = TextDim, fontSize = 8.sp)
-                        }
-                        when (activeMomentTool) {
-                            "CROP" -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf("FIT", "FILL").forEach { choice ->
-                                    MomentChoiceChip(choice, target?.cropMode == choice) {
-                                        targetIndex?.let { clips[it] = clips[it].copy(cropMode = choice) }
-                                    }
-                                }
-                            }
-                            "ROTATE" -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf("0°", "90°", "180°", "270°").forEachIndexed { index, choice ->
-                                    MomentChoiceChip(choice, target?.rotationDegrees == index * 90f) {
-                                        targetIndex?.let { clips[it] = clips[it].copy(rotationDegrees = index * 90f) }
-                                    }
-                                }
-                            }
-                            "FILTER" -> Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                listOf("NONE", "B&W", "WARM", "COOL").forEach { choice ->
-                                    MomentChoiceChip(choice, target?.filterName == choice) {
-                                        targetIndex?.let { clips[it] = clips[it].copy(filterName = choice) }
-                                    }
-                                }
-                            }
-                            "TEXT" -> {
-                                var textValue by remember(targetIndex, target?.overlayText) {
-                                    mutableStateOf(target?.overlayText.orEmpty())
-                                }
-                                BasicTextField(
-                                    value = textValue,
-                                    onValueChange = { value ->
-                                        textValue = value
-                                        targetIndex?.let { clips[it] = clips[it].copy(overlayText = value) }
-                                    },
-                                    singleLine = true,
-                                    textStyle = TextStyle(color = TextBright, fontSize = 14.sp),
-                                    modifier = Modifier.fillMaxWidth().background(CellSurface, RoundedCornerShape(7.dp))
-                                        .padding(horizontal = 10.dp, vertical = 9.dp),
-                                    decorationBox = { inner ->
-                                        Box {
-                                            if (textValue.isEmpty()) Text("Enter text to place over this clip", color = TextDim, fontSize = 12.sp)
-                                            inner()
-                                        }
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
+
             }
 
             Row(
@@ -797,89 +730,154 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 }
             }
 
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                listOf("TRIM", "CROP", "ROTATE", "FILTER", "TEXT").forEach { tool ->
-                    MomentToolIcon(tool, activeMomentTool == tool) {
-                        activeMomentTool = tool
-                        if (tool == "TRIM" && clips.isNotEmpty()) {
-                            selectedClipIndex = selectedClipIndex.coerceIn(0, clips.lastIndex)
-                            val clip = clips[selectedClipIndex]
-                            editingTrimStartMs = clip.trimStartMs.toFloat()
-                            editingTrimEndMs = clip.trimEndMs.toFloat()
+            if (activeMomentTool == "CLIPS") {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf("TRIM", "CROP", "ROTATE", "FILTER", "TEXT").forEach { tool ->
+                        MomentToolIcon(tool, false) {
+                            activeMomentTool = tool
+                            val index = selectedClipIndex.takeIf { it in clips.indices }
+                                ?: highlightedClipIndex.takeIf { it in clips.indices }
+                                ?: clips.indices.firstOrNull() ?: -1
+                            if (index >= 0) {
+                                selectedClipIndex = index
+                                highlightedClipIndex = index
+                                editingTrimStartMs = clips[index].trimStartMs.toFloat()
+                                editingTrimEndMs = clips[index].trimEndMs.toFloat()
+                            }
                         }
                     }
-                }
-                Box(
-                    Modifier.size(38.dp).clip(CircleShape).background(NeonLime)
+                    Box(Modifier.size(34.dp).clip(CircleShape).background(NeonLime)
                         .clickable {
                             if (customMode) customClipPicker.launch(arrayOf("video/*"))
                             else addClipPicker.launch(arrayOf("video/*"))
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("+", color = BgBlack, fontSize = 27.sp, fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center, modifier = Modifier.offset(y = (-1).dp))
+                        }, contentAlignment = Alignment.Center) {
+                        Text("+", color = BgBlack, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
-            }
-
-            Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 5.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(if (customMode) "SELECTED CLIPS" else "TODAY'S CLIPS", color = TextBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.weight(1f))
-                Text("TRIM OR REMOVE", color = TextDim, fontSize = 8.sp, fontWeight = FontWeight.Bold)
-            }
-
-            if (clips.isEmpty()) {
-                Text(if (customMode) "No clips selected. Tap + to choose videos from your phone gallery." else "No clips selected for today's cut.", color = TextDim, fontSize = 11.sp,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp))
-            } else {
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth().height(154.dp).padding(bottom = 6.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(9.dp)
-                ) {
-                    itemsIndexed(clips, key = { _, clip -> clip.media.uri.toString() }) { index, clip ->
-                        val thumb by produceState<Bitmap?>(null, clip.media.uri) {
-                            value = withContext(Dispatchers.IO) { loadGalleryThumbnail(context, clip.media) }
-                        }
-                        Column(Modifier.width(78.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Box(Modifier.fillMaxWidth().height(138.dp).clip(RoundedCornerShape(7.dp))
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 5.dp, bottom = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (customMode) "SELECTED CLIPS" else "TODAY'S CLIPS", color = TextBright, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.weight(1f))
+                    Text("TAP TO EDIT", color = TextDim, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                }
+                if (clips.isEmpty()) {
+                    Text(if (customMode) "No clips selected. Tap + to choose videos from your phone gallery." else "No clips selected for today's cut.",
+                        color = TextDim, fontSize = 10.sp, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp))
+                } else {
+                    LazyRow(Modifier.fillMaxWidth().height(116.dp).padding(bottom = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        itemsIndexed(clips, key = { _, clip -> clip.media.uri.toString() }) { index, clip ->
+                            val thumb by produceState<Bitmap?>(null, clip.media.uri) {
+                                value = withContext(Dispatchers.IO) { loadGalleryThumbnail(context, clip.media) }
+                            }
+                            Box(Modifier.width(65.dp).height(110.dp).clip(RoundedCornerShape(6.dp))
                                 .border(if (highlightedClipIndex == index) 2.dp else 1.dp,
-                                    if (highlightedClipIndex == index) NeonLime else GridLine, RoundedCornerShape(7.dp))
-                                .background(CellSurface)
-                                .clickable {
+                                    if (highlightedClipIndex == index) NeonLime else GridLine, RoundedCornerShape(6.dp))
+                                .background(CellSurface).clickable {
                                     highlightedClipIndex = index
                                     selectedClipIndex = index
                                     editingTrimStartMs = clip.trimStartMs.toFloat()
                                     editingTrimEndMs = clip.trimEndMs.toFloat()
                                 }) {
-                                if (thumb != null) {
-                                    Image(thumb!!.asImageBitmap(), contentDescription = clip.media.displayName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                }
-                                Text("TRIM", color = TextBright, fontSize = 8.sp, fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.align(Alignment.BottomStart).padding(5.dp).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
-                                        .clickable {
-                                        highlightedClipIndex = index
-                                        selectedClipIndex = index
-                                        editingTrimStartMs = clip.trimStartMs.toFloat()
-                                        editingTrimEndMs = clip.trimEndMs.toFloat()
-                                    }.padding(horizontal = 7.dp, vertical = 5.dp))
-                                Text("×", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).background(Color.Black.copy(alpha = 0.75f), CircleShape)
-                                        .clickable {
-                                            clips.removeAt(index)
-                                            if (highlightedClipIndex == index) highlightedClipIndex = -1
-                                            else if (highlightedClipIndex > index) highlightedClipIndex -= 1
-                                            selectedClipIndex = -1
-                                        }.padding(horizontal = 6.dp, vertical = 2.dp))
+                                if (thumb != null) Image(thumb!!.asImageBitmap(), clip.media.displayName,
+                                    contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                Text("${index + 1}", color = TextBright, fontSize = 9.sp,
+                                    modifier = Modifier.align(Alignment.TopStart).background(Color.Black.copy(alpha = .7f)).padding(3.dp))
+                                Text("×", color = Color.White, fontSize = 14.sp,
+                                    modifier = Modifier.align(Alignment.TopEnd).clickable {
+                                        clips.removeAt(index)
+                                        if (highlightedClipIndex == index) highlightedClipIndex = -1
+                                        else if (highlightedClipIndex > index) highlightedClipIndex -= 1
+                                        selectedClipIndex = -1
+                                    }.padding(horizontal = 5.dp, vertical = 1.dp))
+                                Text("${(clip.keptDurationMs / 1000f * 10f).roundToInt() / 10f}s", color = TextBright,
+                                    fontSize = 8.sp, modifier = Modifier.align(Alignment.BottomEnd)
+                                        .background(Color.Black.copy(alpha = .75f)).padding(3.dp))
                             }
-                            Text("${(clip.keptDurationMs / 1000f * 10f).roundToInt() / 10f}s", color = TextDim, fontSize = 9.sp)
+                        }
+                    }
+                }
+            } else {
+                Column(Modifier.fillMaxWidth().background(Color(0xFF151518)).padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(activeMomentTool, color = NeonLime, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("DONE", color = TextBright, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable { activeMomentTool = "CLIPS" }.padding(5.dp))
+                    }
+                    val targetIndex = selectedClipIndex.takeIf { it in clips.indices }
+                        ?: highlightedClipIndex.takeIf { it in clips.indices }
+                        ?: clips.indices.firstOrNull()
+                    val target = targetIndex?.let { clips.getOrNull(it) }
+                    when (activeMomentTool) {
+                        "TRIM" -> if (target != null) {
+                            Box(Modifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(6.dp)).background(CellSurface)
+                                .pointerInput(target.media.uri, target.media.durationMs) {
+                                    detectHorizontalDragGestures(onDragStart = { point ->
+                                        val sx = editingTrimStartMs / target.media.durationMs.coerceAtLeast(1L).toFloat() * size.width
+                                        val ex = editingTrimEndMs / target.media.durationMs.coerceAtLeast(1L).toFloat() * size.width
+                                        trimDragHandle = if (abs(point.x - sx) <= abs(point.x - ex)) 1 else 2
+                                    }, onHorizontalDrag = { change, dragAmount ->
+                                        val delta = dragAmount / size.width.coerceAtLeast(1) * target.media.durationMs
+                                        if (trimDragHandle == 1) editingTrimStartMs = (editingTrimStartMs + delta).coerceIn(0f, editingTrimEndMs - 500f)
+                                        else editingTrimEndMs = (editingTrimEndMs + delta).coerceIn(editingTrimStartMs + 500f, target.media.durationMs.toFloat())
+                                        change.consume()
+                                    })
+                                }) {
+                                Canvas(Modifier.fillMaxSize()) {
+                                    val sx = editingTrimStartMs / target.media.durationMs.coerceAtLeast(1L).toFloat() * size.width
+                                    val ex = editingTrimEndMs / target.media.durationMs.coerceAtLeast(1L).toFloat() * size.width
+                                    drawRect(Color.Black.copy(alpha = .55f), Offset.Zero, androidx.compose.ui.geometry.Size(sx, size.height))
+                                    drawRect(Color.Black.copy(alpha = .55f), Offset(ex, 0f), androidx.compose.ui.geometry.Size(size.width-ex, size.height))
+                                    drawLine(NeonLime, Offset(sx,0f), Offset(sx,size.height), 3.dp.toPx())
+                                    drawLine(NeonLime, Offset(ex,0f), Offset(ex,size.height), 3.dp.toPx())
+                                }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("IN ${editingTrimStartMs / 1000f}s", color = NeonLime, fontSize = 9.sp)
+                                Text("OUT ${editingTrimEndMs / 1000f}s", color = NeonLime, fontSize = 9.sp)
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                MomentChoiceChip("APPLY TRIM", true) {
+                                    targetIndex?.let { i -> clips[i] = clips[i].copy(
+                                        trimStartMs = editingTrimStartMs.toLong().coerceAtLeast(0L),
+                                        trimEndMs = editingTrimEndMs.toLong().coerceAtLeast(editingTrimStartMs.toLong()+500L).coerceAtMost(target.media.durationMs))
+                                    }
+                                    activeMomentTool = "CLIPS"
+                                }
+                            }
+                        } else Text("Select a clip below first.", color = TextDim, fontSize = 10.sp)
+                        "CROP" -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("FIT", "FILL").forEach { choice -> MomentChoiceChip(choice, target?.cropMode == choice) {
+                                targetIndex?.let { clips[it] = clips[it].copy(cropMode = choice) }
+                            } }
+                        }
+                        "ROTATE" -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("0°", "90°", "180°", "270°").forEachIndexed { i, choice -> MomentChoiceChip(choice, target?.rotationDegrees == i*90f) {
+                                targetIndex?.let { clips[it] = clips[it].copy(rotationDegrees = i*90f) }
+                            } }
+                        }
+                        "FILTER" -> Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            listOf("NONE", "B&W", "WARM", "COOL").forEach { choice -> MomentChoiceChip(choice, target?.filterName == choice) {
+                                targetIndex?.let { clips[it] = clips[it].copy(filterName = choice) }
+                            } }
+                        }
+                        "TEXT" -> {
+                            var textValue by remember(targetIndex, target?.overlayText) { mutableStateOf(target?.overlayText.orEmpty()) }
+                            BasicTextField(value = textValue, onValueChange = { value ->
+                                textValue = value
+                                targetIndex?.let { clips[it] = clips[it].copy(overlayText = value) }
+                            }, singleLine = true, textStyle = TextStyle(color = TextBright, fontSize = 14.sp),
+                                modifier = Modifier.fillMaxWidth().background(CellSurface, RoundedCornerShape(7.dp)).padding(10.dp),
+                                decorationBox = { inner -> Box {
+                                    if (textValue.isEmpty()) Text("Enter text to place over this clip", color = TextDim, fontSize = 12.sp)
+                                    inner()
+                                } })
                         }
                     }
                 }
