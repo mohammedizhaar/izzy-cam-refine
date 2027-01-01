@@ -350,7 +350,7 @@ private fun renderMomentsMontage(
                 Presentation.createForWidthAndHeight(
                     if (landscape) 1920 else 1080,
                     if (landscape) 1080 else 1920,
-                    Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
+                    Presentation.LAYOUT_SCALE_TO_FIT
                 )
             )
             editedItems.add(
