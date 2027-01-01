@@ -164,10 +164,12 @@ private fun MomentsVideoPlayer(context: Context, item: GalleryMedia, trimStartMs
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
     ) {
+        val landscapeFrameWidth = minOf(maxWidth, maxHeight * 16f / 9f)
+        val landscapeFrameHeight = landscapeFrameWidth * 9f / 16f
         val playerModifier = if (landscape) {
             Modifier
-                .width(maxWidth * 9f / 16f)
-                .height(maxWidth)
+                .width(landscapeFrameHeight)
+                .height(landscapeFrameWidth)
                 .graphicsLayer { rotationZ = 90f }
         } else {
             Modifier.fillMaxSize()
@@ -483,7 +485,6 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     val totalSelectedMs = clips.sumOf { it.keptDurationMs }
     val montageDurationMs = totalSelectedMs.coerceAtMost(60_000L)
     val selectedClip = clips.getOrNull(selectedClipIndex)
-    val previewClip = selectedClip ?: clips.firstOrNull()
     val todayLabel = SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(System.currentTimeMillis()).lowercase()
     val scope = rememberCoroutineScope()
     val addClipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -546,24 +547,6 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                         .padding(8.dp)
                 )
                 when {
-                    previewClip != null -> {
-                        MomentsVideoPlayer(context, previewClip.media, previewClip.trimStartMs, previewClip.trimEndMs, landscapePreview)
-                        if (isBuilding) {
-                            Column(
-                                Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp)
-                                    .clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = .72f))
-                                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text("putting today together…", color = TextBright, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                                Text("Preparing your one-minute cut", color = TextDim, fontSize = 10.sp)
-                            }
-                        } else if (buildError != null && selectedClip == null) {
-                            Text(buildError!!, Modifier.align(Alignment.BottomCenter).padding(16.dp)
-                                .clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = .75f)).padding(10.dp),
-                                color = TextBright, fontSize = 11.sp)
-                        }
-                    }
                     previewFile != null && previewFile!!.exists() -> {
                         MomentsVideoPlayer(context, GalleryMedia(Uri.fromFile(previewFile!!), "video/mp4", "Today's Moments", 0L), landscape = landscapePreview)
                     }
@@ -675,9 +658,6 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                                 .background(CellSurface)
                                 .clickable {
                                     highlightedClipIndex = index
-                                    selectedClipIndex = index
-                                    editingTrimStartMs = clip.trimStartMs.toFloat()
-                                    editingTrimEndMs = clip.trimEndMs.toFloat()
                                 }) {
                                 if (thumb != null) {
                                     Image(thumb!!.asImageBitmap(), contentDescription = clip.media.displayName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
