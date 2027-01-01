@@ -107,6 +107,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.media3.common.Effect
@@ -498,7 +499,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 contentAlignment = Alignment.Center
             ) {
                 Row(
-                    Modifier.align(Alignment.TopStart).padding(start = 14.dp, top = 52.dp),
+                    Modifier.align(Alignment.TopStart).zIndex(2f).padding(start = 14.dp, top = 52.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
