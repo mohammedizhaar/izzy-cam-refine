@@ -855,6 +855,9 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                                 .background(CellSurface)
                                 .clickable {
                                     highlightedClipIndex = index
+                                    selectedClipIndex = index
+                                    editingTrimStartMs = clip.trimStartMs.toFloat()
+                                    editingTrimEndMs = clip.trimEndMs.toFloat()
                                 }) {
                                 if (thumb != null) {
                                     Image(thumb!!.asImageBitmap(), contentDescription = clip.media.displayName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -909,17 +912,21 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 Box(
                     Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(6.dp)).background(CellSurface)
                         .pointerInput(clip.media.uri, clip.media.durationMs) {
-                            detectDragGestures(
+                            detectHorizontalDragGestures(
                                 onDragStart = { point ->
                                     val sx = latestEditingTrimStartMs.value / clip.media.durationMs.coerceAtLeast(1L).toFloat() * size.width
                                     val ex = latestEditingTrimEndMs.value / clip.media.durationMs.coerceAtLeast(1L).toFloat() * size.width
                                     trimDragHandle = if (kotlin.math.abs(point.x - sx) <= kotlin.math.abs(point.x - ex)) 1 else 2
                                 },
-                                onDrag = { change, _ ->
-                                    val fraction = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                                    val value = fraction * clip.media.durationMs
-                                    if (trimDragHandle == 1) editingTrimStartMs = value.coerceIn(0f, latestEditingTrimEndMs.value - 500f)
-                                    else editingTrimEndMs = value.coerceIn(latestEditingTrimStartMs.value + 500f, clip.media.durationMs.toFloat())
+                                onHorizontalDrag = { change, dragAmount ->
+                                    val deltaMs = dragAmount / size.width.coerceAtLeast(1) * clip.media.durationMs
+                                    if (trimDragHandle == 1) {
+                                        editingTrimStartMs = (latestEditingTrimStartMs.value + deltaMs)
+                                            .coerceIn(0f, latestEditingTrimEndMs.value - 500f)
+                                    } else {
+                                        editingTrimEndMs = (latestEditingTrimEndMs.value + deltaMs)
+                                            .coerceIn(latestEditingTrimStartMs.value + 500f, clip.media.durationMs.toFloat())
+                                    }
                                     change.consume()
                                 }
                             )
