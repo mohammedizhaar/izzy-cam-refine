@@ -433,6 +433,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     val todayClips = loadedTodayClips ?: emptyList()
     val clips = remember { mutableStateListOf<MomentClip>() }
     val addedClips = remember { mutableStateListOf<GalleryMedia>() }
+    var landscapePreview by remember { mutableStateOf(false) }
     LaunchedEffect(todayClips, addedClips.toList(), customMode, landscapePreview) {
         val previous = clips.associateBy { it.media.uri.toString() }
         val sourceClips = if (customMode) addedClips.toList() else todayClips + addedClips
@@ -450,7 +451,6 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     var selectedClipIndex by remember { mutableIntStateOf(-1) }
     var highlightedClipIndex by remember { mutableIntStateOf(-1) }
     var activeMomentTool by remember { mutableStateOf("CLIPS") }
-    var landscapePreview by remember { mutableStateOf(false) }
     var trimDragHandle by remember { mutableIntStateOf(0) }
     var editingTrimStartMs by remember { mutableFloatStateOf(0f) }
     var editingTrimEndMs by remember { mutableFloatStateOf(1f) }
