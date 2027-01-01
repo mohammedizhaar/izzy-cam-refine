@@ -127,6 +127,7 @@ import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.AlphaScale
 import androidx.media3.effect.TimestampWrapper
 import android.text.SpannableString
+import com.google.common.collect.ImmutableList
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
@@ -386,7 +387,14 @@ private fun renderMomentsMontage(
             }
             when (clip.filterName) {
                 "B&W" -> videoEffects.add(RgbFilter.createGrayscaleFilter())
-                "WARM" -> videoEffects.add(RgbFilter.createSepiaFilter())
+                "WARM" -> videoEffects.add(RgbMatrix { _, _ ->
+                    floatArrayOf(
+                        0.393f, 0.769f, 0.189f, 0f,
+                        0.349f, 0.686f, 0.168f, 0f,
+                        0.272f, 0.534f, 0.131f, 0f,
+                        0f, 0f, 0f, 1f
+                    )
+                })
                 "COOL" -> videoEffects.add(RgbMatrix { _, _ ->
                     floatArrayOf(
                         0.92f, 0f, 0f, 0f,
@@ -397,7 +405,7 @@ private fun renderMomentsMontage(
                 })
             }
             if (clip.overlayText.isNotBlank()) {
-                videoEffects.add(OverlayEffect(mutableListOf(
+                videoEffects.add(OverlayEffect(ImmutableList.of(
                     TextOverlay.createStaticTextOverlay(SpannableString(clip.overlayText))
                 )))
             }
