@@ -139,10 +139,14 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
-private fun MomentsVideoPlayer(context: Context, item: GalleryMedia) {
-    val player = remember(item.uri) {
+private fun MomentsVideoPlayer(context: Context, item: GalleryMedia, trimStartMs: Long = 0L, trimEndMs: Long = item.durationMs, landscape: Boolean = false) {
+    val player = remember(item.uri, trimStartMs, trimEndMs) {
+        val end = trimEndMs.coerceAtLeast(trimStartMs + 1L).coerceAtMost(item.durationMs.coerceAtLeast(trimStartMs + 1L))
+        val mediaItem = MediaItem.Builder().setUri(item.uri)
+            .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionMs(trimStartMs.coerceAtLeast(0L)).setEndPositionMs(end).build()).build()
         ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(item.uri))
+            setMediaItem(mediaItem)
             repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
             prepare()
             playWhenReady = true
@@ -161,12 +165,12 @@ private fun MomentsVideoPlayer(context: Context, item: GalleryMedia) {
             }
         },
         update = { it.player = player },
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier.fillMaxSize().graphicsLayer { rotationZ = if (landscape) 90f else 0f }
     )
 }
 
 @Composable
-private fun MomentToolIcon(tool: String, active: Boolean, onClick: () -> Unit) {
+private fun MomentToolIcon(tool: String, active: Boolean, landscape: Boolean = false, onClick: () -> Unit) {
     val tint = if (active) NeonLime else TextDim
     Column(
         modifier = Modifier.size(width = 48.dp, height = 48.dp).clickable(onClick = onClick),
@@ -178,6 +182,11 @@ private fun MomentToolIcon(tool: String, active: Boolean, onClick: () -> Unit) {
             val w = size.width
             val h = size.height
             when (tool) {
+                "ORIENTATION" -> {
+                    val rw = if (landscape) w*.72f else w*.42f
+                    val rh = if (landscape) h*.42f else h*.72f
+                    drawRoundRect(tint, Offset((w-rw)/2f,(h-rh)/2f), androidx.compose.ui.geometry.Size(rw,rh), androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()), style=androidx.compose.ui.graphics.drawscope.Stroke(sw))
+                }
                 "CLIPS" -> {
                     drawRoundRect(tint, Offset(w*.08f,h*.18f), androidx.compose.ui.geometry.Size(w*.84f,h*.64f), androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()), style=androidx.compose.ui.graphics.drawscope.Stroke(sw))
                     drawLine(tint, Offset(w*.34f,h*.18f), Offset(w*.34f,h*.82f), sw)
@@ -393,6 +402,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     }
     var selectedClipIndex by remember { mutableIntStateOf(-1) }
     var activeMomentTool by remember { mutableStateOf("CLIPS") }
+    var landscapePreview by remember { mutableStateOf(false) }
     var trimDragHandle by remember { mutableIntStateOf(0) }
     var editingTrimStartMs by remember { mutableFloatStateOf(0f) }
     var editingTrimEndMs by remember { mutableFloatStateOf(1f) }
@@ -492,7 +502,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 }
             }
     ) {
-        Column(Modifier.fillMaxSize().then(if (selectedClip != null) Modifier.blur(14.dp) else Modifier)) {
+        Column(Modifier.fillMaxSize()) {
             // Full-bleed preview: no title bar, side inset, or rounded frame.
             Box(
                 Modifier.fillMaxWidth().weight(1f).background(Color(0xFF09090A)),
@@ -519,11 +529,11 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                     }
                 }
                 when {
+                    selectedClip != null -> {
+                        MomentsVideoPlayer(context, selectedClip.media, selectedClip.trimStartMs, selectedClip.trimEndMs, landscapePreview)
+                    }
                     previewFile != null && previewFile!!.exists() -> {
-                        MomentsVideoPlayer(
-                            context,
-                            GalleryMedia(Uri.fromFile(previewFile!!), "video/mp4", "Today's Moments", 0L)
-                        )
+                        MomentsVideoPlayer(context, GalleryMedia(Uri.fromFile(previewFile!!), "video/mp4", "Today's Moments", 0L), landscape = landscapePreview)
                     }
                     todayClips.isEmpty() -> {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -577,9 +587,9 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf("CLIPS", "TRIM", "TRANSITION", "FILTER", "CROP", "TEXT").forEach { tool ->
-                    MomentToolIcon(tool, activeMomentTool == tool) {
-                        activeMomentTool = tool
+                listOf("ORIENTATION", "TRIM", "TRANSITION", "FILTER", "CROP", "TEXT").forEach { tool ->
+                    MomentToolIcon(tool, activeMomentTool == tool, landscapePreview) {
+                        if (tool == "ORIENTATION") landscapePreview = !landscapePreview else activeMomentTool = tool
                         if (tool == "TRIM" && clips.isNotEmpty()) {
                             selectedClipIndex = selectedClipIndex.coerceIn(0, clips.lastIndex)
                             val clip = clips[selectedClipIndex]
@@ -668,7 +678,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                             selectedClipIndex = -1
                         }.padding(6.dp))
                 }
-                MomentsVideoPlayer(context, clip.media)
+                // Selected clip playback is in the main preview, using the active trim range.
                 Box(
                     Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(6.dp)).background(CellSurface)
                         .pointerInput(clip.media.uri, editingTrimStartMs, editingTrimEndMs) {
