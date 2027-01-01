@@ -493,23 +493,8 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
         }
     }
 
-    Box(
-        Modifier.fillMaxSize().background(BgBlack)
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    var dx = 0f
-                    var dy = 0f
-                    do {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        dx += change.position.x - change.previousPosition.x
-                        dy += change.position.y - change.previousPosition.y
-                    } while (event.changes.any { it.pressed })
-                    if (dx > 88.dp.toPx() && dx > kotlin.math.abs(dy) * 1.3f) onClose()
-                }
-            }
-    ) {
+    // Trim and filmstrip swipes belong to the editor; never navigate back to Camera from a swipe.
+    Box(Modifier.fillMaxSize().background(BgBlack)) {
         Column(Modifier.fillMaxSize()) {
             // Full-bleed preview: no title bar, side inset, or rounded frame.
             Box(
