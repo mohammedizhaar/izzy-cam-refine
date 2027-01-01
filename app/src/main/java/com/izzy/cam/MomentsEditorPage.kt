@@ -370,7 +370,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
 
     Box(
-        Modifier.fillMaxSize().background(BgBlack).systemBarsPadding()
+        Modifier.fillMaxSize().background(BgBlack)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -387,22 +387,9 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
             }
     ) {
         Column(Modifier.fillMaxSize().then(if (selectedClip != null) Modifier.blur(14.dp) else Modifier)) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("moments", color = TextBright, fontSize = 34.sp, fontWeight = FontWeight.Light)
-                    Text(todayLabel.uppercase(), color = TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                }
-                Text("CAMERA  ✕", color = NeonLime, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable { onClose() }.padding(8.dp))
-            }
-
+            // Full-bleed preview: no title bar, side inset, or rounded frame.
             Box(
-                Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp, vertical = 6.dp)
-                    .clip(RoundedCornerShape(12.dp)).background(Color(0xFF09090A)),
+                Modifier.fillMaxWidth().weight(1f).background(Color(0xFF09090A)),
                 contentAlignment = Alignment.Center
             ) {
                 when {
@@ -429,7 +416,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
             }
 
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -460,7 +447,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
             }
 
             Row(
-                Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("TODAY'S CLIPS", color = TextBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -473,7 +460,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp))
             } else {
                 LazyRow(
-                    modifier = Modifier.fillMaxWidth().height(154.dp).padding(bottom = 10.dp),
+                    modifier = Modifier.fillMaxWidth().height(154.dp).padding(bottom = 6.dp),
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
@@ -481,8 +468,8 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                         val thumb by produceState<Bitmap?>(null, clip.media.uri) {
                             value = withContext(Dispatchers.IO) { loadGalleryThumbnail(context, clip.media) }
                         }
-                        Column(Modifier.width(112.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Box(Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(7.dp)).background(CellSurface)) {
+                        Column(Modifier.width(78.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(Modifier.fillMaxWidth().height(138.dp).clip(RoundedCornerShape(7.dp)).background(CellSurface)) {
                                 if (thumb != null) {
                                     Image(thumb!!.asImageBitmap(), contentDescription = clip.media.displayName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                                 }
