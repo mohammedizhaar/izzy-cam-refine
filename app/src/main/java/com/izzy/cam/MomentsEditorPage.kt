@@ -147,7 +147,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
-private fun MomentsVideoPlayer(context: Context, item: GalleryMedia, trimStartMs: Long = 0L, trimEndMs: Long = item.durationMs, landscape: Boolean = false) {
+private fun MomentsVideoPlayer(context: Context, item: GalleryMedia, trimStartMs: Long = 0L, trimEndMs: Long = item.durationMs) {
     val player = remember(item.uri, trimStartMs, trimEndMs, item.durationMs) {
         val hasValidTrim = item.durationMs > 0L && trimEndMs > trimStartMs
         val mediaItem = if (hasValidTrim) {
@@ -172,20 +172,12 @@ private fun MomentsVideoPlayer(context: Context, item: GalleryMedia, trimStartMs
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
     ) {
-        val landscapeFrameWidth = minOf(maxWidth, maxHeight * 16f / 9f)
-        val landscapeFrameHeight = landscapeFrameWidth * 9f / 16f
-        val playerModifier = if (landscape) {
-            Modifier
-                .width(landscapeFrameWidth)
-                .height(landscapeFrameHeight)
-        } else {
-            Modifier.fillMaxSize()
-        }
+        val playerModifier = Modifier.fillMaxSize()
         AndroidView(
             factory = {
                 PlayerView(it).apply {
                     useController = false
-                    resizeMode = if (landscape) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                     this.player = player
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
                 }
@@ -210,7 +202,7 @@ private fun MomentChoiceChip(label: String, selected: Boolean, onClick: () -> Un
 }
 
 @Composable
-private fun MomentToolIcon(tool: String, active: Boolean, landscape: Boolean = false, onClick: () -> Unit) {
+private fun MomentToolIcon(tool: String, active: Boolean, onClick: () -> Unit) {
     val tint = if (active) NeonLime else TextDim
     Column(
         modifier = Modifier.size(width = 48.dp, height = 48.dp).clickable(onClick = onClick),
@@ -222,11 +214,6 @@ private fun MomentToolIcon(tool: String, active: Boolean, landscape: Boolean = f
             val w = size.width
             val h = size.height
             when (tool) {
-                "ORIENTATION" -> {
-                    val rw = if (landscape) w*.72f else w*.42f
-                    val rh = if (landscape) h*.42f else h*.72f
-                    drawRoundRect(tint, Offset((w-rw)/2f,(h-rh)/2f), androidx.compose.ui.geometry.Size(rw,rh), androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()), style=androidx.compose.ui.graphics.drawscope.Stroke(sw))
-                }
                 "CLIPS" -> {
                     drawRoundRect(tint, Offset(w*.08f,h*.18f), androidx.compose.ui.geometry.Size(w*.84f,h*.64f), androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()), style=androidx.compose.ui.graphics.drawscope.Stroke(sw))
                     drawLine(tint, Offset(w*.34f,h*.18f), Offset(w*.34f,h*.82f), sw)
@@ -315,22 +302,6 @@ private fun queryTodaysIzzyVideos(context: Context): List<GalleryMedia> {
     return result
 }
 
-private fun isLandscapeMomentClip(context: Context, media: GalleryMedia): Boolean? {
-    val retriever = MediaMetadataRetriever()
-    return try {
-        retriever.setDataSource(context, media.uri)
-        val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: return null
-        val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: return null
-        val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
-        val rotated = rotation == 90 || rotation == 270
-        if (rotated) height > width else width > height
-    } catch (_: Exception) {
-        null
-    } finally {
-        runCatching { retriever.release() }
-    }
-}
-
 private data class MomentClip(
     val media: GalleryMedia,
     val trimStartMs: Long = 0L,
@@ -349,7 +320,6 @@ private fun renderMomentsMontage(
     context: Context,
     clips: List<MomentClip>,
     outputFile: File,
-    landscape: Boolean,
     onComplete: (Boolean, String?) -> Unit
 ) {
     try {
@@ -371,8 +341,8 @@ private fun renderMomentsMontage(
                         .build()
                 )
                 .build()
-            val outputWidth = if (landscape) 1920 else 1080
-            val outputHeight = if (landscape) 1080 else 1920
+            val outputWidth = 1080
+            val outputHeight = 1920
             val videoEffects = mutableListOf<androidx.media3.common.Effect>()
             if (clip.rotationDegrees != 0f) {
                 videoEffects.add(ScaleAndRotateTransformation.Builder()
@@ -493,15 +463,10 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     val todayClips = loadedTodayClips ?: emptyList()
     val clips = remember { mutableStateListOf<MomentClip>() }
     val addedClips = remember { mutableStateListOf<GalleryMedia>() }
-    var landscapePreview by remember { mutableStateOf(false) }
-    LaunchedEffect(todayClips, addedClips.toList(), customMode, landscapePreview) {
+    LaunchedEffect(todayClips, addedClips.toList(), customMode) {
         val previous = clips.associateBy { it.media.uri.toString() }
         val sourceClips = if (customMode) addedClips.toList() else todayClips + addedClips
-        val matchingClips = withContext(Dispatchers.IO) {
-            sourceClips.distinctBy { it.uri.toString() }.filter { media ->
-                isLandscapeMomentClip(context, media) == landscapePreview
-            }
-        }
+        val matchingClips = sourceClips.distinctBy { it.uri.toString() }
         val refreshed = matchingClips.map { media ->
             previous[media.uri.toString()]?.copy(media = media) ?: MomentClip(media)
         }
@@ -525,7 +490,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
     var renderVersion by remember { mutableIntStateOf(0) }
     val clipSignature = (if (customMode) "custom|" else "today|") + clips.joinToString("|") {
         "${it.media.uri}:${it.trimStartMs}:${it.trimEndMs}:${it.cropMode}:${it.rotationDegrees}:${it.filterName}:${it.overlayText}:${it.transitionName}"
-    } + if (landscapePreview) "|landscape" else "|portrait"
+    }
     val signatureKey = if (customMode) "custom_clip_signature" else "clip_signature"
 
     LaunchedEffect(loadedTodayClips, clipSignature, customMode) {
@@ -544,7 +509,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
             val output = File(context.cacheDir, "izzy_moments_build_" + version + ".mp4")
             isBuilding = true
             buildError = null
-            renderMomentsMontage(context, clips.toList(), output, landscapePreview) { success, error ->
+            renderMomentsMontage(context, clips.toList(), output) { success, error ->
                 if (renderVersion == version) {
                     isBuilding = false
                     if (success) {
@@ -657,7 +622,7 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 )
                 when {
                     previewFile != null && previewFile!!.exists() -> {
-                        MomentsVideoPlayer(context, GalleryMedia(Uri.fromFile(previewFile!!), "video/mp4", "Today's Moments", 0L), landscape = landscapePreview)
+                        MomentsVideoPlayer(context, GalleryMedia(Uri.fromFile(previewFile!!), "video/mp4", "Today's Moments", 0L))
                     }
                     customMode && clips.isEmpty() -> {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -810,9 +775,9 @@ fun IzzyMomentsScreen(context: Context, onClose: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf("ORIENTATION", "TRIM", "TRANSITION", "FILTER", "CROP", "TEXT").forEach { tool ->
-                    MomentToolIcon(tool, activeMomentTool == tool, landscapePreview) {
-                        if (tool == "ORIENTATION") landscapePreview = !landscapePreview else activeMomentTool = tool
+                listOf("TRIM", "TRANSITION", "FILTER", "CROP", "TEXT").forEach { tool ->
+                    MomentToolIcon(tool, activeMomentTool == tool) {
+                        activeMomentTool = tool
                         if (tool == "TRIM" && clips.isNotEmpty()) {
                             selectedClipIndex = selectedClipIndex.coerceIn(0, clips.lastIndex)
                             val clip = clips[selectedClipIndex]
