@@ -1151,12 +1151,12 @@ fun VwfndrVueCameraApp() {
         }
         val capture = vc ?: return
         val fileName = "IZZY_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date())}.mp4"
-        val legacyDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), if (recordingMode == "NORMAL") "Izzy Cam/Normal" else "Izzy Cam").apply { if (!exists()) mkdirs() }
+        val legacyDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Izzy Cam").apply { if (!exists()) mkdirs() }
         val pendingRecording = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
                 put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                put(MediaStore.Video.Media.RELATIVE_PATH, if (recordingMode == "NORMAL") "DCIM/Izzy Cam/Normal" else "DCIM/Izzy Cam")
+                put(MediaStore.Video.Media.RELATIVE_PATH, "DCIM/Izzy Cam")
                 put(MediaStore.Video.Media.IS_PENDING, 1)
             }
             val mediaStoreOptions = MediaStoreOutputOptions.Builder(
@@ -1956,7 +1956,7 @@ fun VwfndrVueCameraApp() {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(74.dp)
+                        .height(cameraButtonRowHeight)
                         .background(GridLine)
                         .padding(top = 1.dp),
                     horizontalArrangement = Arrangement.spacedBy(1.dp)
@@ -2003,7 +2003,7 @@ fun VwfndrVueCameraApp() {
 
             // ROW 4: orientation tile plus three reserved tiles for future options.
             AnimatedVisibility(visible = isSettingsExpanded && !isRecording, enter = expandVertically(expandFrom = Alignment.Bottom), exit = shrinkVertically(shrinkTowards = Alignment.Bottom)) {
-                Row(Modifier.fillMaxWidth().height(74.dp).background(GridLine).padding(top = 1.dp), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                Row(Modifier.fillMaxWidth().height(cameraButtonRowHeight).background(GridLine).padding(top = 1.dp), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
                     VwfndrGridCell(Modifier.weight(1f), "ORIENTATION", orientationLock, true, false, rotateText = isLandscapeShooting, onClick = {
                         orientationLock = when (orientationLock) { "AUTO" -> "PORTRAIT"; "PORTRAIT" -> "LANDSCAPE"; else -> "AUTO" }
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -2347,7 +2347,7 @@ private fun saveTimelapseVideoToGallery(context: Context, sourceFile: File): Boo
     return try {
     val name = "IZZY_TIMELAPSE_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis()) + ".mp4"
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        val values = ContentValues().apply { put(MediaStore.Video.Media.DISPLAY_NAME, name); put(MediaStore.Video.Media.MIME_TYPE, "video/mp4"); put(MediaStore.Video.Media.RELATIVE_PATH, "DCIM/Izzy Cam/Timelapse"); put(MediaStore.Video.Media.IS_PENDING, 1) }
+        val values = ContentValues().apply { put(MediaStore.Video.Media.DISPLAY_NAME, name); put(MediaStore.Video.Media.MIME_TYPE, "video/mp4"); put(MediaStore.Video.Media.RELATIVE_PATH, "DCIM/Izzy Cam"); put(MediaStore.Video.Media.IS_PENDING, 1) }
         val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return false
         try {
             context.contentResolver.openOutputStream(uri)?.use { output -> sourceFile.inputStream().use { it.copyTo(output) } } ?: throw IllegalStateException("Output unavailable")
@@ -2355,7 +2355,7 @@ private fun saveTimelapseVideoToGallery(context: Context, sourceFile: File): Boo
             true
         } catch (error: Exception) { context.contentResolver.delete(uri, null, null); throw error }
     } else {
-        val directory = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Izzy Cam/Timelapse").apply { if (!exists()) mkdirs() }
+        val directory = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Izzy Cam").apply { if (!exists()) mkdirs() }
         val destination = File(directory, name)
         sourceFile.copyTo(destination, overwrite = true)
         MediaScannerConnection.scanFile(context, arrayOf(destination.absolutePath), arrayOf("video/mp4"), null)
