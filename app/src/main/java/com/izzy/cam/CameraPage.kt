@@ -1503,7 +1503,7 @@ fun VwfndrVueCameraApp() {
         }
     }
 
-    LaunchedEffect(camera, speedNorm, isoNorm, evNorm, focusNorm, fpsIdx, isPhotoMode, stabilizationMode, usingCamera2DiscoveredLens) {
+    LaunchedEffect(camera, speedNorm, isoNorm, evNorm, focusNorm, fpsIdx, isPhotoMode, isRecording, stabilizationMode, usingCamera2DiscoveredLens) {
         if (usingCamera2DiscoveredLens) return@LaunchedEffect
         val cam = camera ?: return@LaunchedEffect
         val info = Camera2CameraInfo.from(cam.cameraInfo)
@@ -1580,6 +1580,13 @@ fun VwfndrVueCameraApp() {
             builder.setCaptureRequestOption(CaptureRequest.SENSOR_FRAME_DURATION, requestedFrameDurationNs)
         } else {
             builder.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+            val aeLockAvailable = lensCharacteristics?.get(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE)
+                ?: info.getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE)
+                ?: false
+            builder.setCaptureRequestOption(
+                CaptureRequest.CONTROL_AE_LOCK,
+                isRecording && !isPhotoMode && aeLockAvailable
+            )
             val evRange = cam.cameraInfo.exposureState.exposureCompensationRange
             if (evRange.upper > evRange.lower) {
                 val evIdx = (evRange.lower + evNorm * (evRange.upper - evRange.lower)).roundToInt()
