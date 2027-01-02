@@ -102,7 +102,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -898,7 +897,6 @@ fun VwfndrVueCameraApp() {
     var isSettingsExpanded by remember { mutableStateOf(false) }
     var showVueEditor by remember { mutableStateOf(false) }
     var showGallery by remember { mutableStateOf(false) }
-    var showMoments by remember { mutableStateOf(false) }
     var showSettingsPage by remember { mutableStateOf(false) }
     LaunchedEffect(showSettingsPage) {
         if (!showSettingsPage) {
@@ -1611,7 +1609,7 @@ fun VwfndrVueCameraApp() {
             .fillMaxSize()
             .background(BgBlack)
             .navigationBarsPadding()
-            .pointerInput(showGallery, showMoments, isRecording) {
+            .pointerInput(showGallery, isRecording) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     val beganAtRightEdge = down.position.x >= size.width - 36.dp.toPx()
@@ -1625,15 +1623,11 @@ fun VwfndrVueCameraApp() {
                         totalX += change.position.x - change.previousPosition.x
                         totalY += change.position.y - change.previousPosition.y
                         val horizontal = kotlin.math.abs(totalX) > kotlin.math.abs(totalY) * 1.25f
-                        if (!navigated && !showGallery && !showMoments && !isRecording && horizontal) {
+                        if (!navigated && !showGallery && !isRecording && horizontal) {
                             if (beganAtRightEdge && totalX < -64.dp.toPx()) {
                                 navigated = true
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 showGallery = true
-                            } else if (beganAtLeftEdge && totalX > 64.dp.toPx()) {
-                                navigated = true
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                showMoments = true
                             }
                         }
                     } while (event.changes.any { it.pressed })
@@ -1645,7 +1639,7 @@ fun VwfndrVueCameraApp() {
             // takes the rest, so the two rows always stay exactly the same height.
             val cameraButtonRowHeight = ((maxHeight - 21.dp) * 0.115f).coerceIn(64.dp, 96.dp)
             Column(modifier = Modifier.fillMaxSize()) {
-            // 1. CLEAN FULL-TOP VIEWFINDER PREVIEW (SWIPE LEFT FOR GALLERY/EDITOR)
+            // 1. CLEAN FULL-TOP VIEWFINDER PREVIEW
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -1688,11 +1682,6 @@ fun VwfndrVueCameraApp() {
                     AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
                 }
                 if (activeFilter.overlay != Color.Transparent) Box(Modifier.fillMaxSize().background(activeFilter.overlay))
-                if (!isRecording) {
-                    Box(Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 12.dp).size(42.dp).clickable { showMoments = true }, contentAlignment = Alignment.Center) {
-                        Image(painter = painterResource(R.drawable.ic_moments_brand), contentDescription = "Moments", modifier = Modifier.size(30.dp), contentScale = ContentScale.Fit)
-                    }
-                }
                 if (cameraXDiscoveryFailure && selectedCamera2LensId != null && !usingCamera2DiscoveredLens) {
                     Row(
                         Modifier.align(Alignment.TopCenter).padding(top = 14.dp)
@@ -2150,12 +2139,6 @@ fun VwfndrVueCameraApp() {
 
         if (showGallery) {
             IzzyGalleryScreen(context = context, onClose = { showGallery = false })
-        }
-        if (showMoments) {
-            IzzyMomentsScreen(
-                context = context,
-                onClose = { showMoments = false }
-            )
         }
     }
 }
