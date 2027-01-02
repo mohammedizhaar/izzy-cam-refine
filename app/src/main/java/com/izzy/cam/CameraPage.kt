@@ -190,6 +190,24 @@ fun supportedShutterRange(
     return Range(lower, upper.coerceAtLeast(lower))
 }
 
+@OptIn(ExperimentalCamera2Interop::class)
+private fun supportsVideoStabilization(context: Context, lens: DetectedLens): Boolean {
+    val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+    val characteristics = mutableListOf<CameraCharacteristics>()
+    runCatching {
+        if (lens.cameraId.isNotBlank()) characteristics += manager.getCameraCharacteristics(lens.cameraId)
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        lens.physicalCameraId?.let { physicalId ->
+            runCatching { characteristics += manager.getCameraCharacteristics(physicalId) }
+        }
+    }
+    return characteristics.any { chars ->
+        chars.get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES)
+            ?.contains(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON) == true
+    }
+}
+
 fun getDraftsDir(context: Context): File {
     val base = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.filesDir
     return File(base, "drafts").apply { if (!exists()) mkdirs() }
@@ -1046,9 +1064,10 @@ fun VwfndrVueCameraApp() {
         if (usingCamera2DiscoveredLens) activeLensCharacteristics(context, null, currentLens)
         else activeLensCharacteristics(context, null, currentLens)
     }
-    val supportedStabilizationModes = remember(stabilizationCharacteristics) { buildList {
+    val supportsEis = remember(currentLens) { supportsVideoStabilization(context, currentLens) }
+    val supportedStabilizationModes = remember(stabilizationCharacteristics, supportsEis) { buildList {
         if (stabilizationCharacteristics?.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)?.contains(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON) == true) add("OIS")
-        if (stabilizationCharacteristics?.get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES)?.contains(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON) == true) add("EIS")
+        if (supportsEis) add("EIS")
     } }
     val availableStabilizationModes = listOf("OFF") + supportedStabilizationModes
     LaunchedEffect(currentLens, supportedStabilizationModes) { if (stabilizationMode !in availableStabilizationModes) stabilizationMode = "OFF" }
@@ -1391,7 +1410,6 @@ fun VwfndrVueCameraApp() {
         Camera2Interop.Extender(previewBuilder).apply {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) setPhysicalCameraId(currentLens.physicalCameraId)
             setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, if (stabilizationMode == "OIS") CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON else CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF)
-            setCaptureRequestOption(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, if (stabilizationMode == "EIS") CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON else CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF)
         }
         val preview = previewBuilder.build().also {
             it.setSurfaceProvider(previewView.surfaceProvider)
@@ -1411,10 +1429,10 @@ fun VwfndrVueCameraApp() {
         // by this lens; low-FPS modes are finalized by frame dropping on export.
         val videoBuilder = VideoCapture.Builder(recorder)
             .setTargetFrameRate(Range(currentFps, currentFps))
+            .setVideoStabilizationEnabled(stabilizationMode == "EIS")
         Camera2Interop.Extender(videoBuilder).apply {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentLens.physicalCameraId != null) setPhysicalCameraId(currentLens.physicalCameraId)
             setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, if (stabilizationMode == "OIS") CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON else CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF)
-            setCaptureRequestOption(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, if (stabilizationMode == "EIS") CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON else CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF)
         }
         val vc = videoBuilder.build().also { it.targetRotation = cameraTargetRotation }
         videoCapture = vc
