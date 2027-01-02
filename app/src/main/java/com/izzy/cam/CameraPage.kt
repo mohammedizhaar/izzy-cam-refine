@@ -1530,7 +1530,6 @@ fun VwfndrVueCameraApp() {
 
         val builder = CaptureRequestOptions.Builder()
         builder.setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, if (stabilizationMode == "OIS") CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON else CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF)
-        builder.setCaptureRequestOption(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, if (stabilizationMode == "EIS") CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON else CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF)
 
         // Request the selected FPS instead of clamping every choice to 24 FPS.
         // Camera2 only accepts ranges advertised by this specific camera. For
