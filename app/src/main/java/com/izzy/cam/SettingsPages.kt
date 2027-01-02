@@ -30,16 +30,10 @@ fun IzzySettingsPage(
     when (selectedPage) {
         "app" -> AppSettingsPage(accentColorIndex, onAccentColor) { selectedPage = null }
         "camera" -> cameraSettingsContent { selectedPage = null }
-        "moments" -> SettingsCategoryPage(
-            title = "moments",
-            eyebrow = "VIDEO CREATION",
-            description = "Settings for your daily Moments, clip selection and finished video.",
-            onBack = { selectedPage = null }
-        )
         "gallery" -> SettingsCategoryPage(
             title = "gallery",
             eyebrow = "YOUR MEDIA",
-            description = "Gallery-specific preferences are kept separate from camera and Moments settings.",
+            description = "Gallery-specific preferences for browsing and managing your media.",
             onBack = { selectedPage = null }
         )
         else -> SettingsHomePage(onClose) { selectedPage = it }
@@ -60,8 +54,7 @@ private fun SettingsHomePage(onClose: () -> Unit, onSelect: (String) -> Unit) {
             Text("MAKE IT YOURS", color = TextDim, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 5.dp, bottom = 28.dp))
             SettingsHubRow("app", "01", "Appearance and app-wide preferences") { onSelect("app") }
             SettingsHubRow("camera", "02", "Capture, lenses and camera hardware") { onSelect("camera") }
-            SettingsHubRow("moments", "03", "Clips, editing and video export") { onSelect("moments") }
-            SettingsHubRow("gallery", "04", "Browse and manage your media") { onSelect("gallery") }
+            SettingsHubRow("gallery", "03", "Browse and manage your media") { onSelect("gallery") }
         }
     }
 }
