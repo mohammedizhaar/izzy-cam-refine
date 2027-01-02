@@ -99,6 +99,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.focusable
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -579,6 +585,9 @@ internal fun lensPreferenceKey(lens: DetectedLens): String {
 internal fun camera2FallbackPreferenceKey(lens: DetectedLens): String =
     "${lens.cameraId}|${lens.physicalCameraId.orEmpty()}|${lens.subLabel}"
 
+internal fun camera2FallbackStablePreferenceKey(lens: DetectedLens): String =
+    "${lens.cameraId}|${lens.physicalCameraId.orEmpty()}"
+
 internal fun camera2LensDisplayLabel(entry: Camera2DiscoveryEntry): String {
     val focal = entry.focalLengthsMm.firstOrNull() ?: 0f
     val diagonal = if ((entry.sensorWidthMm ?: 0f) > 0f && (entry.sensorHeightMm ?: 0f) > 0f)
@@ -1055,8 +1064,10 @@ fun VwfndrVueCameraApp() {
             currentLens.zoomRatio <= 1.01f && currentLens.cameraId.isNotBlank()
         selectedCamera2LensId = currentLens.cameraId.takeIf { directCamera2 }
         val isAddedCamera2Lens = currentLens.subLabel.startsWith("CAMERA2")
+        val stableCamera2Key = camera2FallbackStablePreferenceKey(currentLens)
+        val legacyCamera2Key = camera2FallbackPreferenceKey(currentLens)
         useCamera2DiscoveredLens = isAddedCamera2Lens ||
-            (directCamera2 && camera2FallbackPreferenceKey(currentLens) in camera2PreferredLensKeys)
+            (directCamera2 && (stableCamera2Key in camera2PreferredLensKeys || legacyCamera2Key in camera2PreferredLensKeys))
         cameraXDiscoveryFailure = false
     }
     val usingCamera2DiscoveredLens = selectedCamera2LensId != null && useCamera2DiscoveredLens
@@ -1607,6 +1618,25 @@ fun VwfndrVueCameraApp() {
         control.setCaptureRequestOptions(builder.build())
     }
 
+    val shutterFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { shutterFocusRequester.requestFocus() }
+    val onVolumeShutter: () -> Unit = {
+        if (!isExporting && !isCapturingPhoto) {
+            if (isPhotoMode) {
+                captureStillPhoto()
+            } else if (isTimelapseRecording) {
+                isTimelapseRecording = false
+            } else if (isRecording) {
+                resumeAfterLensSwitch = false
+                stopClipRecording()
+            } else if (timelapseMode != "OFF") {
+                startTimelapse()
+            } else {
+                startClipRecording(videoCapture)
+            }
+        }
+    }
+
     val activeDialValue = when (activeDialTarget) {
         DialTarget.SHUTTER -> speedNorm ?: 0.35f
         DialTarget.EV -> evNorm
@@ -1633,6 +1663,16 @@ fun VwfndrVueCameraApp() {
             .fillMaxSize()
             .background(BgBlack)
             .navigationBarsPadding()
+            .focusRequester(shutterFocusRequester)
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                if (event.key == Key.VolumeUp && event.type == KeyEventType.KeyUp) {
+                    onVolumeShutter()
+                    true
+                } else {
+                    event.key == Key.VolumeUp && event.type == KeyEventType.KeyDown
+                }
+            }
             .pointerInput(showGallery, isRecording) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -1723,7 +1763,7 @@ fun VwfndrVueCameraApp() {
                             "USE CAMERA2",
                             color = TextBright, fontSize = 9.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.clickable {
-                                val lensKey = camera2FallbackPreferenceKey(currentLens)
+                                val lensKey = camera2FallbackStablePreferenceKey(currentLens)
                                 camera2PreferredLensKeys = camera2PreferredLensKeys + lensKey
                                 lensPreferences.edit().putStringSet("camera2_preferred_lens_keys", camera2PreferredLensKeys).apply()
                                 useCamera2DiscoveredLens = true
