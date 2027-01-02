@@ -1613,7 +1613,6 @@ fun VwfndrVueCameraApp() {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     val beganAtRightEdge = down.position.x >= size.width - 36.dp.toPx()
-                    val beganAtLeftEdge = down.position.x <= 36.dp.toPx()
                     var totalX = 0f
                     var totalY = 0f
                     var navigated = false
